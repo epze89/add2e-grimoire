@@ -1265,24 +1265,41 @@
         }
     }
 
-    async function syncState() {
-        const payload = { entities, combatXpPool, currentRound, activeTurnIndex, ship, shipBench, partyPot };
+    // Saving: the browser copy is written at once; the room copy is batched so quick clicks send one update, not ten
+    let recentWrites = [];
+    let roomTimer = null;
+    let lastSave = { t: 0, ok: null, err: "", kb: 0 };
+    function currentPayload() { return { entities, combatXpPool, currentRound, activeTurnIndex, ship, shipBench, partyPot }; }
+    async function flushRoomWrite() {
+        roomTimer = null;
+        if (!(isObrConnected && OBR_SDK && gmMode)) return;
+        const payload = currentPayload();
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-        } catch (e) {}
-        if (isObrConnected && OBR_SDK && gmMode) {
-            try {
-                lastWrittenJson = JSON.stringify(payload);
-                await OBR_SDK.room.setMetadata({ [META_KEY]: payload });
-                saveWarned = false;
-            } catch (e) {
-                if (!saveWarned) {
-                    saveWarned = true;
-                    logAction("⚠️ Could not save to the room: " + esc(e && e.message ? e.message : e));
-                }
+            const json = JSON.stringify(payload);
+            lastWrittenJson = json;
+            recentWrites.push(json);
+            if (recentWrites.length > 12) recentWrites.shift();
+            lastSave.kb = json.length / 1024;
+            await OBR_SDK.room.setMetadata({ [META_KEY]: payload });
+            lastSave.t = Date.now(); lastSave.ok = true; lastSave.err = "";
+            saveWarned = false;
+        } catch (e) {
+            lastSave.t = Date.now(); lastSave.ok = false; lastSave.err = (e && e.message) ? e.message : String(e);
+            if (!saveWarned) {
+                saveWarned = true;
+                logAction("⚠️ Could not save to the room: " + esc(lastSave.err) + (lastSave.kb > 15 ? " (the data is " + lastSave.kb.toFixed(1) + " KB – Owlbear allows about 16 KB)" : ""));
             }
         }
     }
+    function syncState(now) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(currentPayload())); } catch (e) {}
+        if (!(isObrConnected && OBR_SDK && gmMode)) return Promise.resolve();
+        if (now === true) { if (roomTimer) clearTimeout(roomTimer); return flushRoomWrite(); }
+        if (roomTimer) clearTimeout(roomTimer);
+        roomTimer = setTimeout(flushRoomWrite, 350);
+        return Promise.resolve();
+    }
+    window.addEventListener("pagehide", () => { if (roomTimer) { clearTimeout(roomTimer); flushRoomWrite(); } });
 
     function setGmPermission(isGm) {
         gmMode = isGm;
@@ -1745,23 +1762,4 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
         const w = ensureShip().weapons.find(x => x.id === id);
         if (!w) return;
         w.state = w.state === "ok" ? "damaged" : w.state === "damaged" ? "destroyed" : "ok";
-        shipPush(`🔧 ${esc(w.name)}: <b>${w.state === "ok" ? "operational" : w.state}</b>`);
-    }
-    function shipFire(id) {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const w = sh.weapons.find(x => x.id === id);
-        if (!w) return;
-        if (w.state === "destroyed") { logAction(`❌ ${esc(w.name)} is destroyed.`); return; }
-        const stn = shipManning(sh).stations[w.id];
-        if (stn && !stn.manned) { logAction(`❌ ${esc(w.name)} is unmanned – it needs ${stn.need} gunner${stn.need === 1 ? "" : "s"} (free: ${shipManning(sh).gunnersFree}).`); return; }
-        if (w.ammoMax > 0 && w.ammo <= 0) { logAction(`❌ ${esc(w.name)} is out of ammunition.`); return; }
-        const atk = Math.floor(Math.random() * 20) + 1;
-        let dmgTxt = "set damage dice with ✎ Edit";
-        if (w.dmg && /d\d+/i.test(w.dmg)) {
-            const d = parseDice(w.dmg);
-            let sum = 0; const rolls = [];
-            for (let i = 0; i < d.n; i++) { const r = Math.floor(Math.random() * d.sides) + 1; rolls.push(r); sum += r; }
-            dmgTxt = `<b>${Math.max(0, sum + d.bonus)}</b> damage (${d.n}d${d.sides}${d.bonus ? signed(d.bonus) : ""}: ${rolls.join("+")})`;
-        }
-        if (w.ammoMax > 
+        shipPush(`🔧 ${esc(w.name)}: <b>${w.state === "ok
