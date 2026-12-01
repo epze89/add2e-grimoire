@@ -630,6 +630,46 @@
 
 <!-- MAIN SCRIPT -->
 <script>
+/* Error banner: shows what went wrong if the panel code fails to start or crashes */
+(function () {
+    var count = 0;
+    function show(msg) {
+        if (count++ > 2) return;
+        function put() {
+            var b = document.getElementById("errBanner");
+            if (!b) {
+                b = document.createElement("div");
+                b.id = "errBanner";
+                b.setAttribute("style", "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:#7f1d1d;color:#fff;border:1px solid #fca5a5;border-radius:8px;padding:8px 10px;font:12px/1.4 system-ui,sans-serif;max-height:45%;overflow:auto;user-select:text;");
+                document.body.appendChild(b);
+            }
+            var d = document.createElement("div");
+            d.style.marginBottom = "4px";
+            d.textContent = "\u26a0\ufe0f " + msg;
+            b.appendChild(d);
+            if (!b.querySelector("button")) {
+                var x = document.createElement("button");
+                x.textContent = "Close";
+                x.setAttribute("style", "margin-top:4px;padding:3px 10px;border-radius:6px;border:1px solid #fca5a5;background:#991b1b;color:#fff;cursor:pointer;");
+                x.onclick = function () { b.remove(); };
+                b.appendChild(x);
+            }
+        }
+        if (document.body) put(); else document.addEventListener("DOMContentLoaded", put);
+    }
+    window.addEventListener("error", function (e) {
+        show((e.message || "Error") + (e.lineno ? "  (line " + e.lineno + ":" + e.colno + ")" : ""));
+    });
+    window.addEventListener("unhandledrejection", function (e) {
+        var r = e.reason;
+        show("Problem: " + (r && r.message ? r.message : String(r)));
+    });
+    setTimeout(function () {
+        if (!window.__grimoireReady) show("The panel code did not finish starting. Please send me this message and any red text from the browser console (F12).");
+    }, 4000);
+})();
+</script>
+<script>
     const META_KEY = "com.add2e.grimoire/state";
     const BADGE_KEY = "com.add2e.grimoire/badge";
     const STORAGE_KEY = "add2e_grimoire_state_v10";
@@ -1731,35 +1771,4 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
         const sh = ensureShip();
         const sup = shipSupplies(sh);
         sh.day++;
-        const eaten = Math.min(sh.rations, sup.crew);
-        sh.rations -= eaten;
-        const left = sup.crew > 0 ? Math.floor(sh.rations / sup.crew) : null;
-        let msg = `🌌 Day ${sh.day}: ${sup.crew} crew ate ${fmtN(sup.perDayLb, 0)} lb of food (${fmtN(sup.perDayGp, 2)} gp worth)`;
-        if (eaten < sup.crew) msg += ` · ⚠️ <b>not enough food</b> – ${sup.crew - eaten} went hungry!`;
-        else msg += left === null ? "" : ` · ${left} day${left === 1 ? "" : "s"} of food left`;
-        if (left !== null && left <= 2 && eaten >= sup.crew) msg += " · ⚠️ food is running low";
-        shipPush(msg);
-    }
-    function shipBuyFood() {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const days = numVal((document.getElementById("foodBuyDays") || {}).value, 1, 9999, 0);
-        if (!days) { logAction("⚠️ Enter how many days of food to buy."); return; }
-        const crew = crewTotal(sh);
-        if (crew <= 0) { logAction("⚠️ There is no crew to feed."); return; }
-        const persons = days * crew;
-        const cost = Math.round(persons * (sh.foodGp || 0) * 100) / 100;
-        const pay = (document.getElementById("foodPay") || {}).checked;
-        if (pay) {
-            if (sh.gp < cost) { logAction(`❌ Not enough ship funds: ${fmtN(cost, 2)} gp needed, ${sh.gp.toLocaleString()} gp available.`); return; }
-            sh.gp = Math.round((sh.gp - cost) * 100) / 100;
-        }
-        sh.rations += persons;
-        shipPush(`🍖 Bought <b>${days}</b> day${days === 1 ? "" : "s"} of food for ${crew} crew (${fmtN(cost, 2)} gp${pay ? ", paid from ship funds" : ""}) → ${fmtN(sh.rations / crew, 1)} days in stores.`);
-    }
-    function shipWeaponState(id) {
-        if (!gmOnly()) return;
-        const w = ensureShip().weapons.find(x => x.id === id);
-        if (!w) return;
-        w.state = w.state === "ok" ? "damaged" : w.state === "damaged" ? "destroyed" : "ok";
-        shipPush(`🔧 ${esc(w.name)}: <b>${w.state === "ok
+        c
