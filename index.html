@@ -170,6 +170,7 @@
         .ts-av { width: 30px; height: 30px; border-radius: 50%; background-color: var(--accent, #9ca3af); background-size: cover; background-position: center; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; color: #111; border: 2px solid rgba(255,255,255,.3); }
         .ts-item.hid .ts-av { border-style: dashed; border-color: #8b5cf6; filter: grayscale(.5); }
         .ts-item.active .ts-av { border-color: #facc15; box-shadow: 0 0 0 2px rgba(250,204,21,.45); transform: scale(1.15); }
+        .ts-item.done { opacity: .45; }
         .ts-init { font-size: 10px; font-weight: 700; color: var(--muted); }
         .ts-item.active .ts-init { color: #fde68a; }
         .card-target { outline: 2px solid #ef4444; outline-offset: -2px; }
@@ -298,10 +299,23 @@
         .tabs button:first-child { border-radius: 6px 0 0 6px; }
         .tabs button:last-child { border-radius: 0 6px 6px 0; }
         .tabs button.on { background: #4338ca; border-color: #6366f1; color: #fff; }
-        body.tab-ship .subbar { display: none; }
-        body.tab-ship #rosterContainer { display: none; }
+        body.tab-ship .subbar, body.tab-bag .subbar { display: none; }
+        body.tab-ship #rosterContainer, body.tab-bag #rosterContainer { display: none; }
         main#shipPanel { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
-        main#shipPanel.hidden { display: none; }
+        main#bagPanel { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+        main#bagPanel.hidden, main#shipPanel.hidden { display: none; }
+        .coins { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+        .coin { background: var(--bg4); border: 1px solid var(--line); border-radius: 6px; text-align: center; padding: 2px; }
+        .coin .lbl { font-size: 9px; font-weight: 800; text-transform: uppercase; display: block; }
+        .coin input { width: 100%; text-align: center; padding: 2px 0; font-weight: 800; }
+        .coin.pp .lbl { color: #e5e7eb; } .coin.gp .lbl { color: #fbbf24; } .coin.ep .lbl { color: #a3e635; } .coin.sp .lbl { color: #9ca3af; } .coin.cp .lbl { color: #fb923c; }
+        .bag-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--bg4); border: 1px solid var(--line); border-radius: 6px; flex-wrap: wrap; }
+        .bag-item .t { flex: 1 1 110px; min-width: 0; font-weight: 600; }
+        .bag-item .m { font-size: 11px; color: var(--muted); }
+        .bag-item select { width: auto; max-width: 110px; }
+        .meter { height: 6px; border-radius: 3px; background: var(--bg4); overflow: hidden; }
+        .meter > div { height: 100%; background: #6366f1; }
+        .meter.hot > div { background: #ef4444; }
         .sh-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
         .sh-title { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
         .sh-name { font-size: 16px; font-weight: 800; color: #fbbf24; }
@@ -371,7 +385,7 @@
         <div class="tools-group gm-only">
             <div class="tools-title">Combat</div>
             <div class="tools-row">
-                <button onclick="rollAllInitiative()" class="btn-indigo" title="Roll 1d10 + Speed Factor (lowest acts first)">🎲 Roll Init</button>
+                <button onclick="rollAllInitiative()" class="btn-indigo" title="Roll the d10 for everyone once per fight. Speed can then change every round (lowest total acts first)">🎲 Roll Init</button>
                 <button id="revealAllBtn" onclick="revealAllHidden()" class="btn-gm-off" title="Reveal every hidden entity (and its map token) to players">👁 Reveal All</button>
             </div>
             <div class="tools-row">
@@ -447,6 +461,7 @@
     <div class="tabs" id="tabBar">
         <button data-tab="roster" onclick="setTab('roster')" class="on">⚔️ Party &amp; Combat</button>
         <button data-tab="ship" onclick="setTab('ship')">🚀 Ship</button>
+        <button data-tab="bag" onclick="setTab('bag')">🎒 Bags</button>
     </div>
 
     <!-- TURN ORDER + CURRENT TARGET -->
@@ -459,6 +474,7 @@
 <!-- ROSTER CONTAINER -->
 <main id="rosterContainer"></main>
 <main id="shipPanel" class="hidden"></main>
+<main id="bagPanel" class="hidden"></main>
 
 <!-- LIVE LOG / RESULT BANNER -->
 <div id="pendingBar" class="pending hidden gm-only"></div>
@@ -671,6 +687,7 @@
     let lastWrittenJson = "";
     let ship = null;
     let shipBench = [];
+    let partyPot = null;
     let shipMgr = false;
     let activeTab = "roster";
     let shipEdit = false;
@@ -1237,7 +1254,9 @@
                 currentRound = parsed.currentRound || 1;
                 activeTurnIndex = parsed.activeTurnIndex || 0;
                 ship = parsed.ship || null;
+                migrateTurnState();
                 shipBench = parsed.shipBench || [];
+                partyPot = parsed.partyPot || null;
             } else {
                 entities = defaultEntities;
             }
@@ -1247,7 +1266,7 @@
     }
 
     async function syncState() {
-        const payload = { entities, combatXpPool, currentRound, activeTurnIndex, ship, shipBench };
+        const payload = { entities, combatXpPool, currentRound, activeTurnIndex, ship, shipBench, partyPot };
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
         } catch (e) {}
@@ -1281,6 +1300,7 @@
         }
         document.body.classList.toggle("player-view", !gmMode);
         renderShip();
+        renderBag();
         // Inside Owlbear the role decides; the manual GM switch only exists in plain-browser mode
         if (btn) btn.classList.toggle("hidden", isObrConnected && !gmMode);
         renderRoster();
@@ -1445,7 +1465,7 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
     ];
     // House critical-hit table (d10). Swap for the table in your Spelljammer book if you prefer.
     const SHIP_CRITS = [
-        "Helm hit", "Weapon destroyed", "Weapon damaged", "Fire on deck", "Air leak",
+        "Helm hit", "Weapon destroyed", "Weapon damaged", "Fire on deck", "Structural damage",
         "Crew casualties", "Rudder / control damage", "Hull breach", "Supplies ruined", "Glancing blow"
     ];
 
@@ -1454,7 +1474,9 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
             name: "The Hammership", type: "Hammership", tons: 60,
             hullMax: 60, hull: 60, ar: 6, mc: "D", sr: 3,
             crew: 24, crewMin: 24, crewMax: 60, helm: "Major", helmOk: true, mcHit: 0, penalties: true,
-            air: 10, food: 10, day: 1,
+            crewRoles: { sailors: 18, gunners: 4, marines: 0, officers: 2, others: 0 },
+            pilotId: "", pilotName: "", pilotLevel: 0, pilotCaster: true, srAdj: 0, divMinor: 3, divMajor: 2,
+            foodGp: 0.5, foodLb: 2, crewTons: 0, rations: 240, day: 1,
             weapons: [
                 { id: "w1", name: "Heavy catapult", dmg: "", crew: 0, ammo: 0, ammoMax: 0, state: "ok" },
                 { id: "w2", name: "Heavy catapult (360°)", dmg: "", crew: 0, ammo: 0, ammoMax: 0, state: "ok" },
@@ -1468,7 +1490,8 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
     function blankShip(name) {
         const sh = defaultShip();
         Object.assign(sh, { name: name || "New Ship", type: "Custom", tons: 20, hullMax: 20, hull: 20, ar: 8, mc: "C", sr: 2,
-            crew: 5, crewMin: 3, crewMax: 10, helm: "Minor", weapons: [], cargoMax: 10, air: 10, food: 10, day: 1 });
+            crew: 5, crewMin: 3, crewMax: 10, helm: "Minor", weapons: [], cargoMax: 10, day: 1,
+            crewRoles: { sailors: 4, gunners: 0, marines: 0, officers: 1, others: 0 }, rations: 50 });
         return sh;
     }
     function normShip(sh) {
@@ -1478,23 +1501,100 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
         if (sh.cargoMax === undefined) sh.cargoMax = 30;
         if (!sh.id) sh.id = "s" + Date.now() + Math.floor(Math.random() * 999);
         sh.weapons = sh.weapons || []; sh.issues = sh.issues || []; sh.history = sh.history || [];
+        // v23 migration: air is gone; food becomes person-days of rations; crew becomes headcount by role
+        if (!sh.crewRoles) sh.crewRoles = { sailors: Math.max(0, sh.crew || 0), gunners: 0, marines: 0, officers: 0, others: 0 };
+        ["sailors", "gunners", "marines", "officers", "others"].forEach(k => { sh.crewRoles[k] = Math.max(0, parseInt(sh.crewRoles[k], 10) || 0); });
+        sh.crew = crewTotal(sh);
+        if (sh.rations === undefined) sh.rations = Math.max(0, (sh.food || 0)) * Math.max(1, sh.crew);
+        delete sh.air; delete sh.food;
+        if (sh.pilotId === undefined) sh.pilotId = "";
+        if (sh.pilotName === undefined) sh.pilotName = "";
+        if (sh.pilotLevel === undefined) sh.pilotLevel = 0;
+        if (sh.pilotCaster === undefined) sh.pilotCaster = true;
+        if (sh.srAdj === undefined) sh.srAdj = 0;
+        if (!sh.divMinor) sh.divMinor = 3;
+        if (!sh.divMajor) sh.divMajor = 2;
+        if (sh.foodGp === undefined) sh.foodGp = 0.5;
+        if (sh.foodLb === undefined) sh.foodLb = 2;
+        if (sh.crewTons === undefined) sh.crewTons = 0;
+        if (!["Minor", "Major", "Fixed"].includes(sh.helm)) sh.helm = "Fixed";
+        sh.issues = sh.issues.filter(i => i.kind !== "air");
         return sh;
     }
-    function ensureShip() { if (!ship) ship = defaultShip(); return normShip(ship); }
+    function crewTotal(sh) { const r = sh.crewRoles || {}; return (r.sailors || 0) + (r.gunners || 0) + (r.marines || 0) + (r.officers || 0) + (r.others || 0); }
+    function ensureShip() { if (!ship) { ship = defaultShip(); if (gmMode) syncState(); } return normShip(ship); }
 
     function shipState(sh) {
         const pct = sh.hullMax > 0 ? (sh.hull / sh.hullMax) * 100 : 0;
         if (sh.hull <= 0) return SHIP_STATES[3];
         return SHIP_STATES.find(st => pct >= st.min) || SHIP_STATES[3];
     }
+    // The helmsman: a PC/NPC from the roster, or someone typed in by hand
+    function shipPilot(sh) {
+        if (sh.pilotId && sh.pilotId !== "__manual") {
+            const e = entities.find(x => x.id === sh.pilotId);
+            if (e) {
+                let best = 0;
+                [[e.class1, e.lvl1], [e.class2, e.lvl2]].forEach(([c, l]) => {
+                    if (c && ["wizard", "priest"].includes(get2eArchetype(c))) best = Math.max(best, parseInt(l, 10) || 0);
+                });
+                const cls = [e.class1, e.class2].filter(Boolean).join("/");
+                return { name: e.name, level: best, caster: best > 0, cls };
+            }
+        }
+        if (sh.pilotId === "__manual" && (sh.pilotName || sh.pilotLevel)) {
+            return { name: sh.pilotName || "Pilot", level: parseInt(sh.pilotLevel, 10) || 0, caster: sh.pilotCaster !== false, cls: "" };
+        }
+        return null;
+    }
+    // Ship Rating from the helm: minor = level ÷ minorDiv, major = level ÷ majorDiv, never above the ship's own max SR
+    function shipBaseSR(sh) {
+        const cap = sh.sr || 0;
+        if (sh.helm === "Fixed") return { sr: cap, cap, why: "Fixed helm: uses the ship's own Ship Rating." };
+        const p = shipPilot(sh);
+        if (!p) return { sr: 0, cap, why: "No pilot assigned.", nopilot: true };
+        if (!p.caster) return { sr: 0, cap, p, why: `${p.name} has no mage or priest levels, so can't power the helm.` };
+        const div = sh.helm === "Major" ? (sh.divMajor || 2) : (sh.divMinor || 3);
+        const raw = Math.floor(p.level / div);
+        const sr = Math.min(cap, raw);
+        return { sr, cap, raw, div, p, why: `${p.name}${p.cls ? " (" + p.cls + ")" : ""} level ${p.level} ÷ ${div} = ${raw}${raw > cap ? ` → capped at ship max ${cap}` : ""}` };
+    }
+    // Who is on which station: sailors and officers sail, gunners man weapons (in list order)
+    function shipManning(sh) {
+        const r = sh.crewRoles;
+        const sailing = r.sailors + r.officers;
+        let pool = r.gunners;
+        const stations = {};
+        sh.weapons.forEach(w => {
+            const need = w.crew || 0;
+            if (w.state === "destroyed") { stations[w.id] = { manned: false, need, dead: true }; return; }
+            if (pool >= need) { pool -= need; stations[w.id] = { manned: true, need }; }
+            else stations[w.id] = { manned: false, need };
+        });
+        const usable = sh.weapons.filter(w => w.state !== "destroyed");
+        const manned = usable.filter(w => stations[w.id].manned).length;
+        return { sailing, gunnersFree: pool, stations, manned, usable: usable.length, underSail: sailing < sh.crewMin, total: crewTotal(sh) };
+    }
+    function shipSupplies(sh) {
+        const crew = crewTotal(sh);
+        const perDayGp = crew * (sh.foodGp || 0);
+        const perDayLb = crew * (sh.foodLb || 0);
+        const daysLeft = crew > 0 ? Math.floor((sh.rations || 0) / crew) : null;
+        const foodTons = (sh.rations || 0) * (sh.foodLb || 0) / 2000;
+        const crewTons = crew * (sh.crewTons || 0);
+        const itemTons = sh.cargo.filter(i => i.kind === "cargo" || i.kind === "gear").reduce((a, i) => a + i.qty * i.tons, 0);
+        return { crew, perDayGp, perDayLb, daysLeft, foodTons, crewTons, itemTons, used: foodTons + crewTons + itemTons };
+    }
+    function fmtN(n, d) { return Number(n.toFixed(d === undefined ? 1 : d)).toLocaleString(undefined, { maximumFractionDigits: d === undefined ? 1 : d }); }
     function shipEffective(sh) {
         const st = shipState(sh);
-        const under = sh.crew < sh.crewMin;
-        const pen = sh.penalties ? st.srPen + (under ? 1 : 0) : 0;
+        const man = shipManning(sh);
+        const base = shipBaseSR(sh);
+        const pen = sh.penalties ? st.srPen + (man.underSail ? 1 : 0) : 0;
         const mcSteps = (sh.penalties ? st.mcPen : 0) + (sh.mcHit || 0);
-        const sr = sh.helmOk ? Math.max(0, (sh.sr || 0) - pen) : 0;
+        const sr = sh.helmOk ? Math.max(0, base.sr + (sh.srAdj || 0) - pen) : 0;
         const idx = Math.min(MC_ORDER.length - 1, Math.max(0, MC_ORDER.indexOf(sh.mc)) + mcSteps);
-        return { st, under, sr, mc: sh.helmOk ? MC_ORDER[idx] : "—" };
+        return { st, under: man.underSail, man, base, sr, srNoPen: Math.max(0, base.sr + (sh.srAdj || 0)), mc: sh.helmOk ? MC_ORDER[idx] : "—" };
     }
     function numVal(v, min, max, dflt) {
         const n = parseInt(v, 10);
@@ -1504,12 +1604,16 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
 
     function setTab(tab) {
         activeTab = tab;
-        document.body.classList.toggle("tab-ship", tab === "ship");
+        const cl = document.body.classList;
+        cl.toggle("tab-ship", tab === "ship");
+        cl.toggle("tab-bag", tab === "bag");
         document.querySelectorAll("#tabBar button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-        const panel = document.getElementById("shipPanel");
-        if (panel) panel.classList.toggle("hidden", tab !== "ship");
+        const sp = document.getElementById("shipPanel"), bp = document.getElementById("bagPanel");
+        if (sp) sp.classList.toggle("hidden", tab !== "ship");
+        if (bp) bp.classList.toggle("hidden", tab !== "bag");
         try { localStorage.setItem("add2e_tab", tab); } catch (e) {}
         if (tab === "ship") renderShip();
+        if (tab === "bag") renderBag();
     }
 
     function shipPush(msg) {
@@ -1519,7 +1623,7 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
     }
     function shipSnapshot(sh) {
         sh.history = (sh.history || []).slice(-9);
-        sh.history.push({ hull: sh.hull, crew: sh.crew, why: "" });
+        sh.history.push({ hull: sh.hull, crewRoles: Object.assign({}, sh.crewRoles), why: "" });
     }
 
     let shipAmt = 5;
@@ -1549,17 +1653,55 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
         const sh = ensureShip();
         const last = (sh.history || []).pop();
         if (!last) return;
-        sh.hull = last.hull; sh.crew = last.crew;
+        sh.hull = last.hull;
+        if (last.crewRoles) sh.crewRoles = last.crewRoles;
+        sh.crew = crewTotal(sh);
         shipPush(`↩ Ship restored to hull ${sh.hull}/${sh.hullMax}, crew ${sh.crew}.`);
     }
-    function shipCrew(d) {
+    const CREW_ROLES = [["sailors", "Sailors", "⚓"], ["officers", "Officers", "🎖"], ["gunners", "Gunners", "💣"], ["marines", "Marines", "🗡"], ["others", "Passengers / other", "🧳"]];
+    function shipCrewRole(role, d) {
         if (!gmOnly()) return;
         const sh = ensureShip();
         shipSnapshot(sh);
-        sh.crew = Math.max(0, Math.min(sh.crewMax, sh.crew + d));
-        let msg = `👥 Crew ${d < 0 ? "lost" : "gained"} ${Math.abs(d)} → <b>${sh.crew}</b> (min ${sh.crewMin})`;
-        if (sh.crew < sh.crewMin) msg += " · ⚠️ undermanned";
+        sh.crewRoles[role] = Math.max(0, (sh.crewRoles[role] || 0) + d);
+        sh.crew = crewTotal(sh);
+        shipCrewMsg(sh, role, d);
+    }
+    function shipCrewSet(role, v) {
+        if (!gmOnly()) return;
+        const sh = ensureShip();
+        shipSnapshot(sh);
+        const old = sh.crewRoles[role] || 0;
+        sh.crewRoles[role] = numVal(v, 0, 9999, old);
+        sh.crew = crewTotal(sh);
+        shipCrewMsg(sh, role, sh.crewRoles[role] - old);
+    }
+    function shipCrewMsg(sh, role, d) {
+        const name = CREW_ROLES.find(r => r[0] === role)[1].toLowerCase();
+        const ef = shipEffective(sh);
+        let msg = d === 0 ? "" : `👥 ${Math.abs(d)} ${name} ${d < 0 ? "lost" : "added"} → crew <b>${sh.crew}</b>`;
+        if (msg && ef.under) msg += ` · ⚠️ only ${ef.man.sailing} sailing crew (need ${sh.crewMin})`;
         shipPush(msg);
+    }
+    // Casualties are taken at random from the crew, in proportion to how many of each role there are
+    function shipLoseCrew(sh, n) {
+        const lost = {};
+        for (let i = 0; i < n; i++) {
+            const total = crewTotal(sh);
+            if (total <= 0) break;
+            let pick = Math.floor(Math.random() * total);
+            for (const [k] of CREW_ROLES) { if (pick < sh.crewRoles[k]) { sh.crewRoles[k]--; lost[k] = (lost[k] || 0) + 1; break; } pick -= sh.crewRoles[k]; }
+        }
+        sh.crew = crewTotal(sh);
+        return Object.keys(lost).map(k => `${lost[k]} ${CREW_ROLES.find(r => r[0] === k)[1].toLowerCase()}`).join(", ") || "nobody";
+    }
+    function shipSetPilot(v) {
+        if (!gmOnly()) return;
+        const sh = ensureShip();
+        sh.pilotId = v;
+        const p = shipPilot(sh);
+        const ef = shipEffective(sh);
+        shipPush(v ? `🧭 ${p ? "<b>" + esc(p.name) + "</b>" : "Pilot"} takes the helm → ${ef.base.why} Ship Rating <b>${ef.sr}</b>.` : "🧭 The helm is unmanned.");
     }
     function shipToggleHelm() {
         if (!gmOnly()) return;
@@ -1570,17 +1712,33 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
     function shipEndDay() {
         if (!gmOnly()) return;
         const sh = ensureShip();
-        sh.day++; sh.air = Math.max(0, sh.air - 1); sh.food = Math.max(0, sh.food - 1);
-        let msg = `🌌 Day ${sh.day}: air ${sh.air}d · food ${sh.food}d`;
-        if (sh.air <= 2) msg += " · ⚠️ <b>air is running low!</b>";
-        if (sh.food <= 2) msg += " · ⚠️ food is running low!";
+        const sup = shipSupplies(sh);
+        sh.day++;
+        const eaten = Math.min(sh.rations, sup.crew);
+        sh.rations -= eaten;
+        const left = sup.crew > 0 ? Math.floor(sh.rations / sup.crew) : null;
+        let msg = `🌌 Day ${sh.day}: ${sup.crew} crew ate ${fmtN(sup.perDayLb, 0)} lb of food (${fmtN(sup.perDayGp, 2)} gp worth)`;
+        if (eaten < sup.crew) msg += ` · ⚠️ <b>not enough food</b> – ${sup.crew - eaten} went hungry!`;
+        else msg += left === null ? "" : ` · ${left} day${left === 1 ? "" : "s"} of food left`;
+        if (left !== null && left <= 2 && eaten >= sup.crew) msg += " · ⚠️ food is running low";
         shipPush(msg);
     }
-    function shipSupply(key, d) {
+    function shipBuyFood() {
         if (!gmOnly()) return;
         const sh = ensureShip();
-        sh[key] = Math.max(0, (sh[key] || 0) + d);
-        shipPush("");
+        const days = numVal((document.getElementById("foodBuyDays") || {}).value, 1, 9999, 0);
+        if (!days) { logAction("⚠️ Enter how many days of food to buy."); return; }
+        const crew = crewTotal(sh);
+        if (crew <= 0) { logAction("⚠️ There is no crew to feed."); return; }
+        const persons = days * crew;
+        const cost = Math.round(persons * (sh.foodGp || 0) * 100) / 100;
+        const pay = (document.getElementById("foodPay") || {}).checked;
+        if (pay) {
+            if (sh.gp < cost) { logAction(`❌ Not enough ship funds: ${fmtN(cost, 2)} gp needed, ${sh.gp.toLocaleString()} gp available.`); return; }
+            sh.gp = Math.round((sh.gp - cost) * 100) / 100;
+        }
+        sh.rations += persons;
+        shipPush(`🍖 Bought <b>${days}</b> day${days === 1 ? "" : "s"} of food for ${crew} crew (${fmtN(cost, 2)} gp${pay ? ", paid from ship funds" : ""}) → ${fmtN(sh.rations / crew, 1)} days in stores.`);
     }
     function shipWeaponState(id) {
         if (!gmOnly()) return;
@@ -1595,6 +1753,8 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
         const w = sh.weapons.find(x => x.id === id);
         if (!w) return;
         if (w.state === "destroyed") { logAction(`❌ ${esc(w.name)} is destroyed.`); return; }
+        const stn = shipManning(sh).stations[w.id];
+        if (stn && !stn.manned) { logAction(`❌ ${esc(w.name)} is unmanned – it needs ${stn.need} gunner${stn.need === 1 ? "" : "s"} (free: ${shipManning(sh).gunnersFree}).`); return; }
         if (w.ammoMax > 0 && w.ammo <= 0) { logAction(`❌ ${esc(w.name)} is out of ammunition.`); return; }
         const atk = Math.floor(Math.random() * 20) + 1;
         let dmgTxt = "set damage dice with ✎ Edit";
@@ -1604,1713 +1764,4 @@ const STATUS_LIST = ["Casting ⚡", "Blessed ✨", "Hasted 💨", "Slowed 🐌",
             for (let i = 0; i < d.n; i++) { const r = Math.floor(Math.random() * d.sides) + 1; rolls.push(r); sum += r; }
             dmgTxt = `<b>${Math.max(0, sum + d.bonus)}</b> damage (${d.n}d${d.sides}${d.bonus ? signed(d.bonus) : ""}: ${rolls.join("+")})`;
         }
-        if (w.ammoMax > 0) w.ammo = Math.max(0, w.ammo - 1);
-        const crit = atk === 20 ? " ✨ NAT 20" : atk === 1 ? " 💨 NAT 1" : "";
-        shipPush(`🎯 <b>${esc(w.name)}</b>${w.state === "damaged" ? " (damaged)" : ""}: d20 = <b>${atk}</b>${crit} · ${dmgTxt}`);
-    }
-    function shipRollCrit() {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const r = Math.floor(Math.random() * 10) + 1;
-        const name = SHIP_CRITS[r - 1];
-        let extra = "";
-        const pickWeapon = (state) => {
-            const pool = sh.weapons.filter(w => w.state === state);
-            return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
-        };
-        const addIssue = (text, kind) => { sh.issues.push({ id: "i" + Date.now() + Math.floor(Math.random() * 99), text, fixed: false, kind: kind || "" }); };
-        const d6 = () => Math.floor(Math.random() * 6) + 1;
-        if (r === 1) { if (sh.helmOk) addIssue("Helm disabled – ship adrift", "helm"); sh.helmOk = false; extra = "Helm is out; ship is adrift until repaired."; }
-        else if (r === 2) { const w = pickWeapon("ok") || pickWeapon("damaged"); if (w) { w.state = "destroyed"; extra = `${esc(w.name)} destroyed.`; addIssue(`${w.name} destroyed`, "weapon:" + w.id); } else { const n = d6(); sh.hull = Math.max(0, sh.hull - n); extra = `No weapons left to hit – ${n} extra hull damage.`; } }
-        else if (r === 3) { const w = pickWeapon("ok"); if (w) { w.state = "damaged"; extra = `${esc(w.name)} damaged.`; addIssue(`${w.name} damaged`, "weapon:" + w.id); } else extra = "Nothing left to damage."; }
-        else if (r === 4) { addIssue("Fire on deck – 1d6 hull damage each round until put out", "fire"); extra = "A fire breaks out! 1d6 hull damage each round until it's put out."; }
-        else if (r === 5) { sh.air = Math.max(0, sh.air - 1); addIssue("Air leak – losing air faster", "air"); extra = "Hull breach is venting air (−1 day of air)."; }
-        else if (r === 6) { const n = d6() + d6(); sh.crew = Math.max(0, sh.crew - n); extra = `${n} crew killed or wounded → ${sh.crew}.`; }
-        else if (r === 7) { sh.mcHit = (sh.mcHit || 0) + 1; addIssue("Control damage – one worse Maneuver Class", "mc"); extra = "Steering damaged: one worse Maneuver Class."; }
-        else if (r === 8) { const n = d6() + d6(); sh.hull = Math.max(0, sh.hull - n); extra = `Hull breach: ${n} extra hull damage → ${sh.hull}/${sh.hullMax}.`; }
-        else if (r === 9) { sh.food = Math.max(0, sh.food - 2); extra = "Supplies ruined (−2 days of food)."; }
-        else extra = "Only a glancing blow.";
-        shipPush(`🎲 <b>Critical (d10 = ${r})</b>: ${name}. ${extra}`);
-    }
-    function shipFixIssue(id) {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const it = sh.issues.find(x => x.id === id);
-        if (!it) return;
-        it.fixed = !it.fixed;
-        const k = it.kind || "";
-        if (k === "helm") sh.helmOk = it.fixed ? true : false;
-        else if (k === "mc") sh.mcHit = Math.max(0, (sh.mcHit || 0) + (it.fixed ? -1 : 1));
-        else if (k.startsWith("weapon:")) { const w = sh.weapons.find(x => x.id === k.slice(7)); if (w) w.state = it.fixed ? "ok" : w.state; }
-        shipPush(`${it.fixed ? "🔧 Repaired" : "↩ Reopened"}: ${esc(it.text)}`);
-    }
-    function shipAddIssue() {
-        if (!gmOnly()) return;
-        const inp = document.getElementById("shipIssueTxt");
-        const t = cleanName(inp && inp.value);
-        if (!t) return;
-        ensureShip().issues.push({ id: "i" + Date.now(), text: t, fixed: false, kind: "" });
-        shipPush("");
-    }
-    function shipClearFixed() {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        sh.issues = sh.issues.filter(i => !i.fixed);
-        shipPush("");
-    }
-    function shipToggleEdit() { shipEdit = !shipEdit; renderShip(); }
-    function shipSetField(k, v, kind) {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        if (kind === "num") sh[k] = numVal(v, 0, 99999, sh[k]);
-        else if (kind === "bool") sh[k] = !!v;
-        else sh[k] = cleanName(v) || sh[k];
-        if (sh.hull > sh.hullMax) sh.hull = sh.hullMax;
-        if (sh.crew > sh.crewMax) sh.crew = sh.crewMax;
-        shipPush("");
-    }
-    function shipSetWeapon(id, k, v, kind) {
-        if (!gmOnly()) return;
-        const w = ensureShip().weapons.find(x => x.id === id);
-        if (!w) return;
-        w[k] = kind === "num" ? numVal(v, 0, 999, w[k]) : cleanName(v);
-        if (w.ammo > w.ammoMax) w.ammo = w.ammoMax;
-        shipPush("");
-    }
-    function shipAddWeapon() {
-        if (!gmOnly()) return;
-        ensureShip().weapons.push({ id: "w" + Date.now(), name: "New weapon", dmg: "", crew: 0, ammo: 0, ammoMax: 0, state: "ok" });
-        shipPush("");
-    }
-    function shipDelWeapon(id) {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        sh.weapons = sh.weapons.filter(w => w.id !== id);
-        shipPush("");
-    }
-    function shipReset() {
-        if (!gmOnly()) return;
-        if (!confirm("Reset the ship to a fresh Hammership? This replaces all ship data.")) return;
-        ship = defaultShip();
-        shipPush("🚀 Ship reset to a fresh Hammership.");
-    }
-
-    // ---- fleet: several ships, one active at a time ----
-    function shipNew(kind) {
-        if (!gmOnly()) return;
-        const inp = document.getElementById("shipNewName");
-        const nm = cleanName(inp && inp.value) || "";
-        const cur = ensureShip();
-        let nu;
-        if (kind === "hammer") nu = defaultShip();
-        else if (kind === "copy") { nu = JSON.parse(JSON.stringify(cur)); nu.id = "s" + Date.now(); nu.issues = []; nu.history = []; nu.cargo = []; nu.hull = nu.hullMax; }
-        else nu = blankShip(nm);
-        if (nm) nu.name = nm; else if (kind === "hammer") nu.name = "Hammership";
-        shipBench.push(cur);
-        ship = normShip(nu);
-        shipMgr = false;
-        shipPush(`🚢 New ship <b>${esc(ship.name)}</b> is now the active ship. <b>${esc(cur.name)}</b> is parked.`);
-    }
-    function shipSwitch(id) {
-        if (!gmOnly()) return;
-        const cur = ensureShip();
-        if (id === cur.id) return;
-        const i = shipBench.findIndex(x => x.id === id);
-        if (i < 0) return;
-        const nxt = shipBench.splice(i, 1)[0];
-        shipBench.push(cur);
-        ship = normShip(nxt);
-        shipPush(`🚢 Now sailing <b>${esc(ship.name)}</b>. <b>${esc(cur.name)}</b> is parked.`);
-    }
-    function shipRemoveParked(id) {
-        if (!gmOnly()) return;
-        const sh = shipBench.find(x => x.id === id);
-        if (!sh || !confirm(`Remove "${sh.name}" for good? Its cargo and upgrades go with it.`)) return;
-        shipBench = shipBench.filter(x => x.id !== id);
-        shipPush(`🗑 ${esc(sh.name)} removed from the fleet.`);
-    }
-    function shipToggleMgr() { shipMgr = !shipMgr; renderShip(); }
-
-    // ---- cargo, upgrades and purchases ----
-    const EFFECT_LABELS = { "": "no stat change", hullMax: "max hull", ar: "armor", sr: "ship rating", crewMax: "max crew", cargoMax: "cargo space (tons)" };
-    function applyEffect(sh, eff, dir) {
-        if (!eff || !eff.k || !eff.n) return;
-        const d = eff.n * dir;
-        sh[eff.k] = Math.max(0, (sh[eff.k] || 0) + d);
-        if (eff.k === "hullMax") sh.hull = Math.max(0, Math.min(sh.hullMax, sh.hull + d));
-    }
-    function ciKindChanged() {
-        const k = (document.getElementById("ciKind") || {}).value;
-        const show = (id, on) => { const e = document.getElementById(id); if (e) e.classList.toggle("hidden", !on); };
-        show("ciWeaponRow", k === "weapon");
-        show("ciEffectRow", k === "upgrade");
-        show("ciTonsWrap", k === "cargo" || k === "gear");
-    }
-    function shipAddItem() {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const val = id => { const e = document.getElementById(id); return e ? e.value : ""; };
-        const name = cleanName(val("ciName"));
-        if (!name) { logAction("⚠️ Give the item a name first."); return; }
-        const kind = val("ciKind") || "cargo";
-        const qty = Math.max(1, numVal(val("ciQty"), 1, 9999, 1));
-        const tons = Math.max(0, parseFloat(val("ciTons")) || 0);
-        const cost = Math.max(0, numVal(val("ciCost"), 0, 99999999, 0));
-        const deduct = (document.getElementById("ciDeduct") || {}).checked;
-        const it = { id: "c" + Date.now() + Math.floor(Math.random() * 99), name, kind, qty, tons: (kind === "cargo" || kind === "gear") ? tons : 0, cost };
-        let msg = `🛒 ${kind === "cargo" ? "Loaded" : "Bought"} <b>${qty > 1 ? qty + "× " : ""}${esc(name)}</b>`;
-        if (kind === "weapon") {
-            const w = { id: "w" + Date.now(), name, dmg: cleanName(val("ciDmg")), crew: numVal(val("ciWCrew"), 0, 99, 0), ammo: 0, ammoMax: numVal(val("ciAmmo"), 0, 999, 0), state: "ok" };
-            w.ammo = w.ammoMax;
-            sh.weapons.push(w);
-            it.weaponId = w.id;
-            msg += " – mounted on the ship";
-        } else if (kind === "upgrade") {
-            const k = val("ciEffK"), n = numVal(val("ciEffN"), 0, 9999, 0);
-            if (k && n) { it.eff = { k, n }; applyEffect(sh, it.eff, 1); msg += ` (+${n} ${EFFECT_LABELS[k]})`; }
-        }
-        if (cost > 0) {
-            const total = cost * (kind === "weapon" || kind === "upgrade" ? 1 : qty);
-            it.cost = total;
-            if (deduct) { sh.gp = Math.max(0, sh.gp - total); msg += ` for ${total.toLocaleString()} gp (paid from ship funds → ${sh.gp.toLocaleString()} gp)`; }
-            else msg += ` · ${total.toLocaleString()} gp`;
-        }
-        sh.cargo.push(it);
-        shipPush(msg);
-    }
-    function shipItemQty(id, d) {
-        if (!gmOnly()) return;
-        const it = ensureShip().cargo.find(x => x.id === id);
-        if (!it) return;
-        it.qty = Math.max(1, it.qty + d);
-        shipPush("");
-    }
-    function shipRemoveItem(id, refund) {
-        if (!gmOnly()) return;
-        const sh = ensureShip();
-        const it = sh.cargo.find(x => x.id === id);
-        if (!it) return;
-        applyEffect(sh, it.eff, -1);
-        if (it.weaponId) sh.weapons = sh.weapons.filter(w => w.id !== it.weaponId);
-        sh.cargo = sh.cargo.filter(x => x.id !== id);
-        let msg = `🗑 ${esc(it.name)} removed`;
-        if (refund && it.cost) { const g = Math.floor(it.cost / 2); sh.gp += g; msg = `💰 Sold ${esc(it.name)} for ${g.toLocaleString()} gp (half price) → ${sh.gp.toLocaleString()} gp`; }
-        shipPush(msg);
-    }
-    function shipSetFunds(v) {
-        if (!gmOnly()) return;
-        ensureShip().gp = numVal(v, 0, 999999999, 0);
-        shipPush("");
-    }
-
-    function renderShip() {
-        const el = document.getElementById("shipPanel");
-        if (!el) return;
-        if (activeTab !== "ship") return;
-        if (!ship && !gmMode) {
-            el.innerHTML = `<div class="sh-card"><div class="sh-effect">The GM hasn't set up a ship yet.</div></div>`;
-            return;
-        }
-        const sh = ensureShip();
-        const ef = shipEffective(sh);
-        const used = sh.cargo.filter(i => i.kind === "cargo" || i.kind === "gear").reduce((a, i) => a + i.qty * i.tons, 0);
-        const spent = sh.cargo.reduce((a, i) => a + (i.cost || 0), 0);
-        const allShips = [sh].concat(shipBench);
-        const pct = sh.hullMax > 0 ? Math.max(0, Math.min(100, (sh.hull / sh.hullMax) * 100)) : 0;
-        const gm = gmMode;
-        const g = (html) => gm ? html : "";
-
-        const mgrHtml = (gm && shipMgr) ? `<div class="sh-card sh-wide">
-            <div class="sh-title"><span>Fleet</span><span>${allShips.length} ship${allShips.length > 1 ? "s" : ""}</span></div>
-            ${shipBench.length ? shipBench.map(x => `<div class="sh-issue"><span class="t">🚢 ${esc(x.name)} <span class="text-muted">· hull ${x.hull}/${x.hullMax}</span></span><button class="btn-indigo" onclick="shipSwitch('${esc(x.id)}')">Sail</button><button class="btn-red btn-icon" onclick="shipRemoveParked('${esc(x.id)}')" title="Remove from fleet">🗑</button></div>`).join("") : `<div class="sh-effect">No parked ships yet.</div>`}
-            <div class="sh-title" style="margin-top:4px;"><span>Get a new ship</span></div>
-            <input type="text" id="shipNewName" placeholder="Name (optional)">
-            <div class="sh-row">
-                <button class="btn-amber" onclick="shipNew('blank')" title="Empty ship – fill in the stats with ✎ Edit ship">＋ Blank ship</button>
-                <button class="btn-gm-off" onclick="shipNew('hammer')">＋ Hammership</button>
-                <button class="btn-gm-off" onclick="shipNew('copy')" title="Same stats as the current ship (same class)">＋ Copy current</button>
-            </div>
-            <div class="sh-effect">The new ship becomes active; the old one is parked with its damage, cargo and upgrades intact. Switch any time from the ship menu.</div>
-        </div>` : "";
-
-        let html = mgrHtml + `
-        <div class="sh-card sh-wide">
-            <div class="sh-title"><span class="sh-name">${esc(sh.name)}</span><span class="sh-state st-${ef.st.key}">${ef.st.label}</span></div>
-            ${g(`<div class="sh-row">
-                <select onchange="shipSwitch(this.value)" style="flex:1; min-width:0;" aria-label="Active ship">${allShips.map(x => `<option value="${esc(x.id)}" ${x.id === sh.id ? "selected" : ""}>🚢 ${esc(x.name)}</option>`).join("")}</select>
-                <button class="${shipMgr ? "btn-indigo" : "btn-gm-off"}" onclick="shipToggleMgr()" title="Add a new ship or manage the fleet">＋ Ships</button>
-            </div>`)}
-            <div class="sh-hull st-${ef.st.key}"><div class="fill" style="width:${pct}%"></div><span>Hull ${sh.hull} / ${sh.hullMax}</span></div>
-            <div class="sh-effect">${esc(ef.st.text)}${sh.penalties ? "" : " (penalties off)"}</div>
-            ${g(`<div class="sh-row">
-                <input type="number" min="1" value="${readAmt()}" oninput="shipAmt=this.value" style="width:64px;" aria-label="Amount">
-                <button class="btn-red" onclick="shipHit(-1)">💥 Damage</button>
-                <button class="btn-emerald-outline" onclick="shipHit(1)">🔧 Repair</button>
-                <button class="btn-indigo" onclick="shipRollCrit()" title="Roll on the critical-hit table">🎲 Critical</button>
-                <button class="btn-gm-off" onclick="shipUndo()" title="Undo last hull / crew change" ${(sh.history || []).length ? "" : "disabled"}>↩</button>
-            </div>`)}
-        </div>
-
-        <div class="sh-card">
-            <div class="sh-title"><span>Flight</span>${g(`<button class="${sh.helmOk ? "btn-gm-off" : "btn-red"}" onclick="shipToggleHelm()">🧭 Helm: ${sh.helmOk ? "OK" : "DISABLED"}</button>`)}</div>
-            <div class="sh-stats">
-                <div class="sh-stat"><span class="lbl">Ship Rating</span><span class="val ${ef.sr < sh.sr ? "bad" : ""}">${ef.sr}${ef.sr < sh.sr ? ` <small style="color:var(--muted)">/${sh.sr}</small>` : ""}</span></div>
-                <div class="sh-stat"><span class="lbl">Maneuver</span><span class="val ${ef.mc !== sh.mc ? "bad" : ""}">${ef.mc}${ef.mc !== sh.mc && ef.mc !== "—" ? ` <small style="color:var(--muted)">/${sh.mc}</small>` : ""}</span></div>
-                <div class="sh-stat"><span class="lbl">Armor</span><span class="val">${sh.ar}</span></div>
-                <div class="sh-stat"><span class="lbl">Tons</span><span class="val">${sh.tons}</span></div>
-            </div>
-            ${!sh.helmOk ? `<div class="sh-warn">🧭 The helm is out – the ship is adrift and can't maneuver.</div>` : ""}
-            <div class="sh-effect">${esc(sh.helm)} helm</div>
-        </div>
-
-        <div class="sh-card">
-            <div class="sh-title"><span>Crew</span><span>min ${sh.crewMin} · max ${sh.crewMax}</span></div>
-            <div class="sh-row" style="justify-content:space-between;">
-                <span class="sh-name" style="color:${ef.under ? "#f87171" : "#e5e7eb"}">${sh.crew}</span>
-                ${g(`<span class="row-center"><button class="btn-gm-off" onclick="shipCrew(-5)">−5</button><button class="btn-gm-off" onclick="shipCrew(-1)">−1</button><button class="btn-gm-off" onclick="shipCrew(1)">+1</button><button class="btn-gm-off" onclick="shipCrew(5)">+5</button></span>`)}
-            </div>
-            ${ef.under ? `<div class="sh-warn">⚠️ Undermanned: not enough crew for every station${sh.penalties ? " (−1 SR)" : ""}.</div>` : ""}
-        </div>
-
-        <div class="sh-card sh-wide">
-            <div class="sh-title"><span>Weapons</span>${g(`<button class="btn-ghost" onclick="shipToggleEdit()">${shipEdit ? "✔ Done" : "✎ Edit ship"}</button>`)}</div>
-            ${sh.weapons.length ? sh.weapons.map(w => {
-                const ammo = w.ammoMax > 0 ? `${w.ammo}/${w.ammoMax} ammo` : "";
-                const meta = [w.dmg ? esc(w.dmg) : "", w.crew ? `crew ${w.crew}` : "", ammo, w.state !== "ok" ? `<b>${w.state}</b>` : ""].filter(Boolean).join(" · ");
-                if (gm && shipEdit) {
-                    return `<div class="sh-weapon">
-                        <input class="wn" type="text" value="${esc(w.name)}" onchange="shipSetWeapon('${w.id}','name',this.value)" aria-label="Name">
-                        <input type="text" value="${esc(w.dmg)}" placeholder="dmg 3d6" onchange="shipSetWeapon('${w.id}','dmg',this.value)" style="width:70px;" aria-label="Damage dice">
-                        <input type="number" value="${w.crew}" onchange="shipSetWeapon('${w.id}','crew',this.value,'num')" style="width:52px;" title="Crew needed" aria-label="Crew">
-                        <input type="number" value="${w.ammoMax}" onchange="shipSetWeapon('${w.id}','ammoMax',this.value,'num')" style="width:56px;" title="Max ammo (0 = unlimited)" aria-label="Max ammo">
-                        <button class="btn-red btn-icon" onclick="shipDelWeapon('${w.id}')" title="Remove">🗑</button>
-                    </div>`;
-                }
-                return `<div class="sh-weapon ${w.state === "destroyed" ? "broken" : ""}">
-                    <div class="wn">${esc(w.name)}<div class="wm">${meta || "—"}</div></div>
-                    ${g(`<button class="btn-amber" onclick="shipFire('${w.id}')" ${w.state === "destroyed" ? "disabled" : ""}>🎯 Fire</button>
-                    <button class="btn-gm-off btn-icon" onclick="shipWeaponState('${w.id}')" title="Cycle: operational → damaged → destroyed">🔧</button>
-                    ${w.ammoMax > 0 ? `<button class="btn-gm-off btn-icon" onclick="shipSetWeapon('${w.id}','ammo',${w.ammoMax},'num')" title="Reload to full">⟳</button>` : ""}`)}
-                </div>`;
-            }).join("") : `<div class="sh-effect">No weapons.</div>`}
-            ${gm && shipEdit ? `<button class="btn-gm-off" onclick="shipAddWeapon()">+ Add weapon</button>` : ""}
-        </div>
-
-        <div class="sh-card">
-            <div class="sh-title"><span>Voyage</span><span>Day ${sh.day}</span></div>
-            <div class="sh-grid2">
-                <div class="sh-stat"><span class="lbl">Air (days)</span><span class="val ${sh.air <= 2 ? "bad" : ""}">${sh.air}</span>
-                    ${g(`<div class="row-center" style="justify-content:center;"><button class="btn-gm-off" onclick="shipSupply('air',-1)">−</button><button class="btn-gm-off" onclick="shipSupply('air',1)">+</button></div>`)}</div>
-                <div class="sh-stat"><span class="lbl">Food (days)</span><span class="val ${sh.food <= 2 ? "bad" : ""}">${sh.food}</span>
-                    ${g(`<div class="row-center" style="justify-content:center;"><button class="btn-gm-off" onclick="shipSupply('food',-1)">−</button><button class="btn-gm-off" onclick="shipSupply('food',1)">+</button></div>`)}</div>
-            </div>
-            ${g(`<button class="btn-indigo" onclick="shipEndDay()">🌌 End of day (−1 air, −1 food)</button>`)}
-        </div>
-
-        <div class="sh-card sh-wide">
-            <div class="sh-title"><span>Cargo, gear &amp; upgrades</span><span>${used % 1 ? used.toFixed(1) : used}/${sh.cargoMax} tons</span></div>
-            <div class="sh-row" style="justify-content:space-between;">
-                <span class="text-muted">Ship funds</span>
-                ${gm ? `<input type="number" min="0" value="${sh.gp}" onchange="shipSetFunds(this.value)" style="width:110px;" aria-label="Ship funds in gp"> gp` : `<b>${sh.gp.toLocaleString()} gp</b>`}
-            </div>
-            ${used > sh.cargoMax ? `<div class="sh-warn">⚠️ Overloaded by ${(used - sh.cargoMax).toFixed(1).replace(/\.0$/, "")} tons.</div>` : ""}
-            ${sh.cargo.length ? sh.cargo.map(it => `<div class="sh-issue">
-                <span class="t"><b>${it.qty > 1 ? it.qty + "× " : ""}${esc(it.name)}</b>
-                    <span class="text-muted">· ${{ cargo: "cargo", gear: "gear", upgrade: "upgrade", weapon: "weapon" }[it.kind] || it.kind}${it.tons ? ` · ${it.tons * it.qty}t` : ""}${it.eff ? ` · +${it.eff.n} ${EFFECT_LABELS[it.eff.k]}` : ""}${it.cost ? ` · ${it.cost.toLocaleString()} gp` : ""}</span></span>
-                ${g(`${(it.kind === "cargo" || it.kind === "gear") ? `<button class="btn-gm-off btn-icon" onclick="shipItemQty('${it.id}',-1)">−</button><button class="btn-gm-off btn-icon" onclick="shipItemQty('${it.id}',1)">+</button>` : ""}
-                ${it.cost ? `<button class="btn-gm-off btn-icon" onclick="shipRemoveItem('${it.id}',true)" title="Sell for half price">💰</button>` : ""}
-                <button class="btn-red btn-icon" onclick="shipRemoveItem('${it.id}',false)" title="Remove (no refund)">✕</button>`)}
-            </div>`).join("") + (spent ? `<div class="sh-effect">Total spent: ${spent.toLocaleString()} gp</div>` : "") : `<div class="sh-effect">Nothing aboard yet.</div>`}
-            ${g(`<div class="sh-title" style="margin-top:4px;"><span>Add / buy</span></div>
-            <div class="sh-row">
-                <input type="text" id="ciName" placeholder="Item name" style="flex:1 1 120px; min-width:0;">
-                <select id="ciKind" onchange="ciKindChanged()" style="width:auto;"><option value="cargo">📦 Cargo</option><option value="gear">🧰 Gear</option><option value="weapon">🏹 Weapon</option><option value="upgrade">🛠 Upgrade</option></select>
-            </div>
-            <div class="sh-row">
-                <label class="text-muted">Qty <input type="number" id="ciQty" min="1" value="1" style="width:56px;"></label>
-                <label class="text-muted" id="ciTonsWrap">Tons each <input type="number" id="ciTons" min="0" step="0.1" value="0" style="width:64px;"></label>
-                <label class="text-muted">Cost gp <input type="number" id="ciCost" min="0" value="0" style="width:84px;"></label>
-            </div>
-            <div class="sh-row hidden" id="ciWeaponRow">
-                <input type="text" id="ciDmg" placeholder="Damage (e.g. 3d6)" style="width:110px;">
-                <label class="text-muted">Crew <input type="number" id="ciWCrew" min="0" value="0" style="width:52px;"></label>
-                <label class="text-muted">Ammo <input type="number" id="ciAmmo" min="0" value="0" style="width:56px;"></label>
-            </div>
-            <div class="sh-row hidden" id="ciEffectRow">
-                <span class="text-muted">Gives</span>
-                <select id="ciEffK" style="width:auto;">${Object.keys(EFFECT_LABELS).map(k => `<option value="${k}">${EFFECT_LABELS[k]}</option>`).join("")}</select>
-                <span class="text-muted">+</span><input type="number" id="ciEffN" min="0" value="0" style="width:60px;">
-            </div>
-            <label class="chip" style="cursor:pointer;"><input type="checkbox" id="ciDeduct"> Pay from ship funds</label>
-            <button class="btn-amber" onclick="shipAddItem()">🛒 Add to ship</button>`)}
-        </div>
-
-        <div class="sh-card">
-            <div class="sh-title"><span>Damage &amp; repairs</span>${g(`<button class="btn-ghost" onclick="shipClearFixed()">Clear repaired</button>`)}</div>
-            ${sh.issues.length ? sh.issues.map(it => `<div class="sh-issue ${it.fixed ? "fixed" : ""}"><span class="t">${esc(it.text)}</span>${g(`<button class="btn-gm-off btn-icon" onclick="shipFixIssue('${it.id}')" title="${it.fixed ? "Reopen" : "Mark repaired"}">${it.fixed ? "↩" : "🔧"}</button>`)}</div>`).join("") : `<div class="sh-effect">Nothing broken. Yet.</div>`}
-            ${g(`<div class="sh-row"><input type="text" id="shipIssueTxt" placeholder="Add a problem (e.g. mast cracked)" style="flex:1;" onkeydown="if(event.key==='Enter')shipAddIssue()"><button class="btn-gm-off" onclick="shipAddIssue()">+</button></div>`)}
-        </div>`;
-
-        if (gm && shipEdit) {
-            const f = (label, k, kind, extra) => `<label>${label}<input type="${kind === "num" ? "number" : "text"}" value="${esc(sh[k])}" onchange="shipSetField('${k}', this.value, '${kind}')" ${extra || ""}></label>`;
-            html += `<div class="sh-card sh-wide">
-                <div class="sh-title"><span>Ship settings</span></div>
-                <div class="sh-edit-grid">
-                    ${f("Name", "name", "text")} ${f("Type", "type", "text")} ${f("Tons", "tons", "num")}
-                    ${f("Max hull", "hullMax", "num")} ${f("Hull now", "hull", "num")} ${f("Armor", "ar", "num")}
-                    ${f("Ship Rating", "sr", "num")} ${f("Cargo tons", "cargoMax", "num")} ${f("Crew now", "crew", "num")} ${f("Min crew", "crewMin", "num")} ${f("Max crew", "crewMax", "num")}
-                    <label>Maneuver class<select onchange="shipSetField('mc', this.value, 'text')">${MC_ORDER.map(c => `<option ${c === sh.mc ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-                    <label>Helm<select onchange="shipSetField('helm', this.value, 'text')">${["Minor", "Major", "Lifejammer"].map(c => `<option ${c === sh.helm ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-                </div>
-                <label class="chip" style="cursor:pointer;"><input type="checkbox" ${sh.penalties ? "checked" : ""} onchange="shipSetField('penalties', this.checked, 'bool')"> Damage penalties to speed &amp; maneuver (house rule)</label>
-                <div class="sh-effect">Stats start as a Hammership (60 tons, 60 hull, crew 24–60, class D). Check Ship Rating, weapon damage and ammo against your book.</div>
-                <button class="btn-red" onclick="shipReset()">Reset to a fresh Hammership</button>
-            </div>`;
-        }
-        // keep the scroll position while re-rendering
-        const top = el.scrollTop;
-        el.innerHTML = html;
-        el.scrollTop = top;
-    }
-
-    function gmOnly() {
-        if (gmMode) return true;
-        logAction("🔒 Only the GM can do that.");
-        return false;
-    }
-
-    function resetRounds() {
-        if (!gmOnly()) return;
-        currentRound = 1;
-        activeTurnIndex = 0;
-        logAction("🔄 Combat tracker reset to <b>Round 1</b>.");
-        syncState();
-        renderRoster();
-    }
-
-    function clearXpPool() {
-        if (!gmMode) return;
-        combatXpPool = 0;
-        logAction("🧹 Cleared the Combat XP Pool.");
-        syncState();
-        renderRoster();
-    }
-
-    async function linkSelectedMapToken() {
-        if (!gmOnly()) return;
-        if (!isObrConnected || !OBR_SDK) {
-            openAddModal('enemy', "Simulated Map Token", "sim_tok_" + Date.now());
-            return;
-        }
-        let token;
-        try {
-            const selection = await OBR_SDK.player.getSelection();
-            if (!selection || selection.length === 0) {
-                logAction("⚠️ Select a token on the Owlbear Rodeo map first, then click <b>🔗 From Token</b>.");
-                return;
-            }
-            const items = await OBR_SDK.scene.items.getItems(selection);
-            token = items[0];
-        } catch (e) {
-            logAction("⚠️ Could not read the selected token: " + esc(e && e.message || e));
-            return;
-        }
-        if (!token) { logAction("⚠️ The selected item could not be found on the map."); return; }
-        const rawName = token.name || (token.text && token.text.plainText) || "Linked Token";
-        const cleanName = rawName.split("\n")[0].replace(/\s*\d+\/\d+$/, "").replace(/^💀\s*/, "");
-        openAddModal('pc', cleanName, token.id, (token.image && token.image.url) || "", !token.visible);
-    }
-
-    function rollAllInitiative() {
-        if (!gmOnly()) return;
-        entities.forEach(ent => {
-            const baseRoll = Math.floor(Math.random() * 10) + 1;
-            const speed = ent.weaponSpeed !== undefined ? ent.weaponSpeed : 5;
-            ent.initRoll = baseRoll;
-            ent.initiative = baseRoll + speed;
-        });
-        entities.sort((a, b) => a.initiative - b.initiative);
-        activeTurnIndex = 0;
-        logAction(`🎲 <b>Round ${currentRound} Initiative Rolled</b>: d10 + Speed applied (Lowest acts first).`);
-        syncState();
-        renderRoster();
-        syncAllTokensToMap();
-    }
-
-    async function nextTurn() {
-        if (!gmOnly()) return;
-        if (entities.length === 0) return;
-        const roundBefore = currentRound;
-        let attempts = 0;
-        do {
-            activeTurnIndex++;
-            if (activeTurnIndex >= entities.length) {
-                activeTurnIndex = 0;
-                currentRound++;
-            }
-            attempts++;
-        } while (entities[activeTurnIndex].hp <= 0 && attempts < entities.length);
-
-        const expired = currentRound !== roundBefore ? tickConditions() : [];
-        const activeEnt = entities[activeTurnIndex];
-        let msg = `⏭️ <b>Round ${currentRound}</b>: Now acting &rarr; <b class="text-amber">${activeEnt.name}</b> (Init #${activeEnt.initiative})`;
-        if (expired.length) msg += `<br>⏳ Ended: ${expired.join(", ")}`;
-        logAction(msg);
-        if (followTurn) focusToken(activeEnt.id);
-        if (isObrConnected && OBR_SDK && activeEnt.tokenId) {
-            try { await OBR_SDK.player.select([activeEnt.tokenId]); } catch (e) {}
-        }
-        syncState();
-        renderRoster();
-    }
-
-    function updateSpeed(id, val) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        ent.weaponSpeed = parseInt(val, 10) || 0;
-        if (ent.initRoll !== undefined) {
-            ent.initiative = ent.initRoll + ent.weaponSpeed;
-        }
-        syncTokenOnMap(ent);
-        syncState();
-        renderRoster();
-    }
-
-    function rollAbilityCheck(id, statName, score) {
-        if (!canActOn(id)) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        const roll = Math.floor(Math.random() * 20) + 1;
-        const passed = roll <= score && roll !== 20;
-        const badge = passed ? `<span class="text-emerald">SUCCESS!</span>` : `<span class="text-red">FAIL!</span>`;
-        logAction(`🎲 <b>${ent.name}</b> ${statName} Check: rolled <b>${roll}</b> (Needs &le; ${score}) &rarr; ${badge}`);
-    }
-
-    function rollSavingThrow(id, saveLabel, target) {
-        if (!canActOn(id)) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        const roll = Math.floor(Math.random() * 20) + 1;
-        const passed = roll >= target && roll !== 1;
-        const badge = passed ? `<span class="text-emerald">SAVED!</span>` : `<span class="text-red">FAILED!</span>`;
-        logAction(`🛡️ <b>${ent.name}</b> Save vs. ${saveLabel}: rolled <b>${roll}</b> (Needs &ge; ${target}) &rarr; ${badge}`);
-    }
-
-    // "2d6", "1d8+1" and "1d4-1" are all understood; the +Dmg Mod field is added on top
-    function parseDice(str) {
-        const m = String(str || "1d6").toLowerCase().replace(/\s+/g, "").match(/^(\d*)d(\d+)([+-]\d+)?$/);
-        if (!m) return { n: 1, sides: 6, bonus: 0 };
-        return {
-            n: Math.min(parseInt(m[1] || "1", 10) || 1, 50),
-            sides: Math.max(1, parseInt(m[2], 10) || 6),
-            bonus: parseInt(m[3] || "0", 10)
-        };
-    }
-
-    function rollWeaponDamage(ent) {
-        const d = parseDice(ent.weaponDice);
-        const rolls = [];
-        let sum = 0;
-        for (let i = 0; i < d.n; i++) {
-            const r = Math.floor(Math.random() * d.sides) + 1;
-            rolls.push(r);
-            sum += r;
-        }
-        const mod = (ent.dmgMod || 0) + d.bonus;
-        return { total: Math.max(1, sum + mod), rolls, mod, diceStr: `${d.n}d${d.sides}` };
-    }
-
-    function currentTarget(attackerId) {
-        if (!gmMode || !currentTargetId || currentTargetId === attackerId) return null;
-        return entities.find(e => e.id === currentTargetId) || null;
-    }
-
-    function rollAttack(id) {
-        if (!canActOn(id)) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        const roll = Math.floor(Math.random() * 20) + 1;
-        const toHitMod = ent.toHitMod || 0;
-        const adjustedRoll = roll + toHitMod;
-
-        const target = currentTarget(id);
-        if (target) { resolveAttack(ent, target, roll, toHitMod, adjustedRoll); return; }
-
-        const acHit = ent.thac0 - adjustedRoll;
-        let rollDetails = `⚔️ <b>${ent.name}</b> rolls <b>${roll}</b>`;
-        if (toHitMod !== 0) rollDetails += ` (${signed(toHitMod)} = <b>${adjustedRoll}</b>)`;
-        rollDetails += ` vs THAC0 ${ent.thac0}`;
-        if (roll === 20) rollDetails += ` ✨ <span class="text-amber">CRIT!</span>`;
-        if (roll === 1) rollDetails += ` 💥 <span class="text-red">MISS!</span>`;
-        rollDetails += ` &rarr; Hits <b>AC ${acHit}</b> or worse!`;
-        logAction(rollDetails);
-    }
-
-    // Natural 20 always hits, natural 1 always misses, otherwise roll + hit mod must reach THAC0 - target AC
-    function resolveAttack(ent, target, roll, toHitMod, adjustedRoll) {
-        const needed = ent.thac0 - target.ac;
-        const hit = roll === 20 || (roll !== 1 && adjustedRoll >= needed);
-        let msg = `⚔️ <b>${ent.name}</b> &rarr; <b>${target.name}</b> (AC ${target.ac}): rolled <b>${roll}</b>`;
-        if (toHitMod !== 0) msg += ` (${signed(toHitMod)} = <b>${adjustedRoll}</b>)`;
-        msg += `, needs <b>${needed}</b>`;
-        if (!hit) {
-            pendingHit = null;
-            renderPending();
-            logAction(msg + ` &rarr; <span class="text-red">MISS${roll === 1 ? " (natural 1)" : ""}</span>`);
-            return;
-        }
-        const r = rollWeaponDamage(ent);
-        msg += ` &rarr; <span class="text-emerald">HIT${roll === 20 ? " (natural 20)" : ""}</span> for <b class="text-red">${r.total}</b> (${r.diceStr} [${r.rolls.join(", ")}] ${signed(r.mod)})`;
-        offerDamage(ent, target, r.total, msg);
-    }
-
-    function offerDamage(att, target, amount, msg) {
-        if (autoApply) {
-            pendingHit = null;
-            updateHp(target.id, "-" + amount);
-            logAction(msg + ` &rarr; <b>${target.name}</b> ${target.hp}/${target.maxHp}${target.hp <= 0 ? " 💀" : ""}`);
-            return;
-        }
-        pendingHit = { attackerName: att.name, targetId: target.id, amount };
-        logAction(msg + " &mdash; apply it below.");
-        renderPending();
-    }
-
-    function rollDamage(id) {
-        if (!canActOn(id)) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        const r = rollWeaponDamage(ent);
-        const base = `💥 <b>${ent.name}</b> deals <span class="text-red">${r.total} damage</span> (${r.diceStr} [${r.rolls.join(", ")}] ${signed(r.mod)})`;
-        const target = currentTarget(id);
-        if (target) { offerDamage(ent, target, r.total, base + ` to <b>${target.name}</b>`); return; }
-        logAction(base + ".");
-    }
-
-    function renderPending() {
-        const el = document.getElementById("pendingBar");
-        if (!el) return;
-        if (!gmMode || !pendingHit) { el.classList.add("hidden"); el.innerHTML = ""; return; }
-        const t = entities.find(e => e.id === pendingHit.targetId);
-        el.classList.remove("hidden");
-        el.innerHTML = `<span>💔 Apply <b>${pendingHit.amount}</b> damage to <b>${t ? t.name : "?"}</b>?</span>` +
-            `<span class="row-center"><button class="btn-red" onclick="applyPending()">Apply</button><button class="btn-gm-off" onclick="dismissPending()">Dismiss</button></span>`;
-    }
-
-    function applyPending() {
-        if (!gmOnly() || !pendingHit) return;
-        const p = pendingHit;
-        pendingHit = null;
-        const t = entities.find(e => e.id === p.targetId);
-        if (!t) { renderPending(); return; }
-        updateHp(t.id, "-" + p.amount);
-        logAction(`💔 <b>${t.name}</b> takes <b class="text-red">${p.amount}</b> damage from ${p.attackerName} &rarr; ${t.hp}/${t.maxHp}${t.hp <= 0 ? " 💀" : ""}`);
-    }
-
-    function dismissPending() {
-        pendingHit = null;
-        renderPending();
-    }
-
-    function renderRoster() {
-        const container = document.getElementById("rosterContainer");
-        if (!container) return;
-        container.innerHTML = "";
-        const roundBadge = document.getElementById("roundBadge");
-        if (roundBadge) roundBadge.innerText = `Rd ${currentRound}`;
-
-        const revealBtn = document.getElementById("revealAllBtn");
-        if (revealBtn) revealBtn.classList.toggle("hidden", !gmMode);
-
-        const clearBtn = document.getElementById("clearXpBtn");
-        if (clearBtn) {
-            if (gmMode && combatXpPool > 0) clearBtn.classList.remove("hidden");
-            else clearBtn.classList.add("hidden");
-        }
-
-        const filterEl = document.getElementById("groupFilter");
-        const filterVal = filterEl ? filterEl.value : "all";
-
-        if (!gmMode && myPlayerId && !entities.some(e => isMineEnt(e))) {
-            const note = document.createElement("div");
-            note.className = "note";
-            note.textContent = "👤 No character is linked to you yet. Ask the GM to assign one.";
-            container.appendChild(note);
-        }
-
-        const groups = [
-            { key: 'pc', title: '🛡️ Player Characters', color: '#fbbf24' },
-            { key: 'npc', title: '👤 NPCs', color: '#60a5fa' },
-            { key: 'enemy', title: '👹 Enemies & Monsters', color: '#f87171' }
-        ];
-
-        groups.forEach(g => {
-            if (filterVal !== 'all' && filterVal !== g.key) return;
-            const groupEntities = entities.filter(e => e.type === g.key && (gmMode || !e.hidden));
-            if (!gmMode) groupEntities.sort((x, y) => (isMineEnt(y) ? 1 : 0) - (isMineEnt(x) ? 1 : 0));
-            if (groupEntities.length === 0 && filterVal === 'all') return;
-
-            const collapsed = !!collapsedGroups[g.key];
-            const groupWrapper = document.createElement("div");
-
-            const header = document.createElement("div");
-            header.className = "group-header";
-            header.style.color = g.color;
-            header.onclick = () => toggleGroup(g.key);
-            header.innerHTML = `<span><span class="chev">${collapsed ? '▶' : '▼'}</span>${g.title}<span class="count">${groupEntities.length}</span></span>`;
-            groupWrapper.appendChild(header);
-
-            if (collapsed) { container.appendChild(groupWrapper); return; }
-            const cardsBox = document.createElement("div");
-            cardsBox.className = "group-cards";
-            groupWrapper.appendChild(cardsBox);
-
-            groupEntities.forEach(ent => {
-                const globalIdx = entities.findIndex(x => x.id === ent.id);
-                const isTurn = globalIdx === activeTurnIndex;
-                const isExpanded = expandedRows[ent.id];
-                const isEnemy = ent.type === "enemy";
-                const isDead = ent.hp <= 0;
-                const hpPercent = Math.max(0, Math.min(100, (ent.hp / ent.maxHp) * 100));
-                const accent = g.color;
-                const isMine = isMineEnt(ent);
-                const canAct = gmMode || isMine;
-                const rollCls = canAct ? '' : 'hidden';
-
-                const card = document.createElement("div");
-                card.className = `card ${isTurn ? 'card-turn' : ''} ${isEnemy ? 'card-enemy' : ''} ${isDead ? 'card-dead' : ''} ${ent.hidden ? 'card-hidden' : ''} ${(gmMode && ent.id === currentTargetId) ? 'card-target' : ''} ${isMine ? 'card-mine' : ''}`;
-                card.style.setProperty("--accent", accent);
-
-                const showEnemyStats = gmMode || !isEnemy;
-                const displayThac0 = showEnemyStats ? ent.thac0 : "??";
-                const displayAc = showEnemyStats ? ent.ac : "??";
-                const displaySpeed = ent.weaponSpeed !== undefined ? ent.weaponSpeed : 5;
-                const displayInit = ent.initiative !== undefined ? ent.initiative : '-';
-
-                let enemyHealthDesc = "Healthy";
-                let bandPct = 100;
-                if (hpPercent <= 0) { enemyHealthDesc = "Dead 💀"; bandPct = 0; }
-                else if (hpPercent < 25) { enemyHealthDesc = "Near Death 🔴"; bandPct = 15; }
-                else if (hpPercent < 50) { enemyHealthDesc = "Wounded 🟡"; bandPct = 40; }
-                else if (hpPercent < 75) { enemyHealthDesc = "Injured 🟠"; bandPct = 70; }
-                const fillPct = showEnemyStats ? hpPercent : bandPct;
-                const displayHpValue = showEnemyStats ? `${ent.hp} / ${ent.maxHp}` : enemyHealthDesc;
-
-                let awardBtnText = "🎁 Award XP";
-                const hasWisBonus = (ent.wis || 10) >= 18;
-                if (ent.class2 && hasWisBonus) awardBtnText = "🎁 Award XP (Split + 10% WIS)";
-                else if (ent.class2) awardBtnText = "🎁 Award XP (50/50 Split)";
-                else if (hasWisBonus) awardBtnText = "🎁 Award XP (+10% WIS)";
-
-                const nextXp1 = !isEnemy ? getNextLevelXp(ent.class1, ent.lvl1) : 0;
-                const nextXp2 = (!isEnemy && ent.class2) ? getNextLevelXp(ent.class2, ent.lvl2 || ent.lvl1) : 0;
-                const readyLvl1 = !isEnemy && (ent.xp1 || 0) >= nextXp1;
-                const readyLvl2 = !isEnemy && ent.class2 && (ent.xp2 || 0) >= nextXp2;
-
-                const statusBadgesHtml = (ent.statuses || []).map((st, si) => {
-                    const left = ent.timers && ent.timers[st];
-                    return `<span class="status-badge">${esc(st)}${left ? ` · ${left}` : ''}${gmMode ? `<span class="x" onclick="event.stopPropagation(); removeStatusAt('${ent.id}', ${si})" title="Remove">✕</span>` : ''}</span>`;
-                }).join("");
-                const initial = (ent.name || "?").trim().charAt(0).toUpperCase();
-                const subText = isEnemy
-                    ? `HD ${ent.hd || '1'} · Morale ${ent.morale || 12}`
-                    : `${ent.class1} ${ent.lvl1}${ent.class2 ? ' / ' + ent.class2 + ' ' + (ent.lvl2 || ent.lvl1) : ''}${ent.str === 18 && ent.exceptionalStr ? ' · STR 18/' + ent.exceptionalStr : ''}${(ent.type === 'pc' && ent.ownerName) ? ' · 👤 ' + esc(ent.ownerName) : ''}`;
-
-                card.innerHTML = `
-                    <div class="card-head" onclick="toggleExpand('${ent.id}')">
-                        <div class="avatar ${ent.img ? 'has-img' : ''}" ${ent.img ? `style="background-image:url('${safeUrl(ent.img)}')"` : ''} onclick="event.stopPropagation(); focusToken('${ent.id}')" title="Click to find on the map">${ent.img ? '' : initial}${isDead ? '<span class="skull">💀</span>' : ''}</div>
-                        <div class="who">
-                            <div class="name">${ent.name} ${ent.tokenId ? '<span title="Linked to Owlbear Rodeo map token">🔗</span>' : ''}</div>
-                            <div class="sub">${subText}</div>
-                        </div>
-                        <div class="actions">
-                            ${gmMode ? `<button onclick="event.stopPropagation(); toggleTarget('${ent.id}')" title="Set / clear as attack target" class="${ent.id === currentTargetId ? 'btn-red' : 'btn-gm-off'} btn-icon">🎯</button>` : ''}
-                            ${gmMode ? `<button onclick="event.stopPropagation(); toggleHidden('${ent.id}')" title="${ent.hidden ? 'Reveal to players' : 'Hide from players'}" class="${ent.hidden ? 'btn-indigo' : 'btn-gm-off'} btn-icon">${ent.hidden ? '🙈' : '👁'}</button>` : ''}
-                            <button onclick="event.stopPropagation(); rollAttack('${ent.id}')" title="Roll 1d20 Attack vs THAC0" class="btn-amber btn-icon ${rollCls}">⚔️</button>
-                            <button onclick="event.stopPropagation(); rollDamage('${ent.id}')" title="Roll Weapon Damage" class="btn-red btn-icon ${rollCls}">💥</button>
-                            <button onclick="event.stopPropagation(); openEditModal('${ent.id}')" title="Edit" class="btn-gm-off btn-icon gm-only edit-head">⚙️</button>
-                        </div>
-                    </div>
-                    ${(statusBadgesHtml || isTurn || isMine || (ent.hidden && gmMode)) ? `<div class="tagrow">${isMine ? '<span class="you-pill">★ YOU</span>' : ''}${isTurn ? '<span class="turn-pill">⭐ ACTIVE</span>' : ''}${(ent.hidden && gmMode) ? '<span class="hidden-pill">🙈 HIDDEN</span>' : ''}${statusBadgesHtml}</div>` : ''}
-
-                    <div class="vitals">
-                    <div class="hp ${fillPct < 25 ? 'low' : ''}">
-                        <div class="hp-fill" style="width:${fillPct}%"></div>
-                        <span class="hp-ico">❤ HP</span>
-                        ${gmMode
-                            ? `<input type="text" value="${ent.hp}/${ent.maxHp}" onchange="updateHp('${ent.id}', this.value)" title="Type -6 for damage, +4 for heal, or an exact HP">`
-                            : `<span class="hp-text">${displayHpValue}</span>`}
-                    </div>
-
-                    <div class="stats">
-                        <div class="stat s-thac0" title="THAC0"><span class="lbl">THAC0</span><span class="val">${displayThac0}</span></div>
-                        <div class="stat s-ac" title="Armor Class"><span class="lbl">AC</span><span class="val">${displayAc}</span></div>
-                        <div class="stat s-spd" title="Weapon Speed / Cast Time"><span class="lbl">Speed</span>${gmMode ? `<input type="number" class="val" value="${displaySpeed}" onchange="updateSpeed('${ent.id}', this.value)">` : `<span class="val">${isEnemy ? '??' : displaySpeed}</span>`}</div>
-                        <div class="stat s-init" title="Initiative (lowest acts first)"><span class="lbl">Init</span><span class="val">${displayInit}</span></div>
-                    </div>
-                    </div>
-
-                    <div class="drawer ${(isExpanded && canAct) ? '' : 'hidden'}">
-                        ${gmMode ? `
-                            <div class="row-between wrap bar-box">
-                                <div class="row-center">
-                                    <input type="number" id="qhp_${ent.id}" placeholder="Amount" style="width:76px;">
-                                    <button onclick="applyQuickHp('${ent.id}', -1)" class="btn-red">💔 Damage</button>
-                                    <button onclick="applyQuickHp('${ent.id}', 1)" class="btn-emerald-outline">💚 Heal</button>
-                                </div>
-                                ${gmMode ? `<span class="row-center"><button onclick="openEditModal('${ent.id}')" class="btn-gm-off" title="Edit this entry">⚙️ Edit</button><button onclick="duplicateEntity('${ent.id}')" class="btn-gm-off" title="Clone this entry (e.g. a second goblin)">📋 Duplicate</button></span>` : ''}
-                            </div>
-                        ` : ''}
-                        ${gmMode ? conditionRowHtml(ent) : ''}
-                        ${(gmMode && ent.type === 'pc') ? ownerSelectHtml(ent) : ''}
-                        ${!isEnemy ? `
-                            <div class="grid-6">
-                                <button onclick="rollAbilityCheck('${ent.id}', 'STR', ${ent.str || 10})" class="roll-box"><span class="stat-label">STR</span><span class="text-amber">${ent.str || 10}</span></button>
-                                <button onclick="rollAbilityCheck('${ent.id}', 'DEX', ${ent.dex || 10})" class="roll-box"><span class="stat-label">DEX</span><span class="text-amber">${ent.dex || 10}</span></button>
-                                <button onclick="rollAbilityCheck('${ent.id}', 'CON', ${ent.con || 10})" class="roll-box"><span class="stat-label">CON</span><span class="text-amber">${ent.con || 10}</span></button>
-                                <button onclick="rollAbilityCheck('${ent.id}', 'INT', ${ent.int || 10})" class="roll-box"><span class="stat-label">INT</span><span class="text-amber">${ent.int || 10}</span></button>
-                                <button onclick="rollAbilityCheck('${ent.id}', 'WIS', ${ent.wis || 10})" class="roll-box"><span class="stat-label">WIS</span><span class="text-amber">${ent.wis || 10}</span></button>
-                                <button onclick="rollAbilityCheck('${ent.id}', 'CHA', ${ent.cha || 10})" class="roll-box"><span class="stat-label">CHA</span><span class="text-amber">${ent.cha || 10}</span></button>
-                            </div>
-
-                            <div class="grid-5">
-                                <button onclick="rollSavingThrow('${ent.id}', 'Poison/Death', ${ent.saves?.ppd || 14})" class="roll-box" title="Paralyzation, Poison, Death Magic"><span class="stat-label">PPD</span><span class="text-emerald">${ent.saves?.ppd || 14}</span></button>
-                                <button onclick="rollSavingThrow('${ent.id}', 'Rod/Staff/Wand', ${ent.saves?.rsw || 16})" class="roll-box" title="Rod, Staff, Wand"><span class="stat-label">RSW</span><span class="text-emerald">${ent.saves?.rsw || 16}</span></button>
-                                <button onclick="rollSavingThrow('${ent.id}', 'Petrify/Poly', ${ent.saves?.pp || 15})" class="roll-box" title="Petrification, Polymorph"><span class="stat-label">PP</span><span class="text-emerald">${ent.saves?.pp || 15}</span></button>
-                                <button onclick="rollSavingThrow('${ent.id}', 'Breath Weapon', ${ent.saves?.bw || 17})" class="roll-box" title="Breath Weapon"><span class="stat-label">BW</span><span class="text-emerald">${ent.saves?.bw || 17}</span></button>
-                                <button onclick="rollSavingThrow('${ent.id}', 'Spell', ${ent.saves?.spl || 17})" class="roll-box" title="Spell"><span class="stat-label">SPL</span><span class="text-emerald">${ent.saves?.spl || 17}</span></button>
-                            </div>
-
-                            ${ent.type === 'pc' ? `
-                                <div class="bar-box" style="display:flex; flex-direction:column; gap:8px;">
-                                    <div class="row-between wrap">
-                                        <span class="row-center">
-                                            ${ent.class1} XP: <b class="text-amber">${ent.xp1 || 0}</b> <span class="text-muted">/ ${nextXp1}</span>
-                                            ${readyLvl1 ? `<button onclick="levelUpClass('${ent.id}', 1)" class="btn-emerald gm-only">⬆️ Level Up!</button>` : ''}
-                                        </span>
-                                        ${ent.class2 ? `
-                                            <span class="row-center">
-                                                ${ent.class2} XP: <b class="text-amber">${ent.xp2 || 0}</b> <span class="text-muted">/ ${nextXp2}</span>
-                                                ${readyLvl2 ? `<button onclick="levelUpClass('${ent.id}', 2)" class="btn-emerald gm-only">⬆️ Level Up!</button>` : ''}
-                                            </span>
-                                        ` : ''}
-                                    </div>
-                                    <div class="row-between wrap">
-                                        <div class="row-center gm-only">
-                                            <input type="number" id="awardInput_${ent.id}" placeholder="XP…" style="width:80px;">
-                                            <button onclick="promptAwardXp('${ent.id}')" class="btn-amber">${awardBtnText}</button>
-                                        </div>
-                                        <button onclick="bindExistingEntityToMapToken('${ent.id}')" class="btn-emerald-outline gm-only">${ent.tokenId ? '🔗 Re-link' : '🔗 Link Token'}</button>
-                                    </div>
-                                </div>
-                            ` : `
-                                <div class="row-between gm-only">
-                                    <span class="text-muted">NPC Token Sync</span>
-                                    <button onclick="bindExistingEntityToMapToken('${ent.id}')" class="btn-emerald-outline gm-only">${ent.tokenId ? '🔗 Re-link' : '🔗 Link Token'}</button>
-                                </div>
-                            `}
-                        ` : `
-                            <div class="bar-box gm-only" style="display:flex; flex-direction:column; gap:8px;">
-                                <div class="row-between wrap">
-                                    <span class="text-muted">Monster XP: <b class="text-amber">${ent.monsterXp || 50} XP</b></span>
-                                    <button onclick="rollMorale('${ent.id}')" class="btn-indigo">🎲 Morale (2d10 ≤ ${ent.morale || 12})</button>
-                                </div>
-                                <div class="row-between wrap">
-                                    <button onclick="bindExistingEntityToMapToken('${ent.id}')" class="btn-emerald-outline gm-only">${ent.tokenId ? '🔗 Re-link' : '🔗 Link Token'}</button>
-                                    <button onclick="defeatMonster('${ent.id}')" ${ent.defeated ? 'disabled' : ''} class="${ent.defeated ? 'btn-gm-off' : 'btn-red'}">
-                                        ${ent.defeated ? '✅ XP in Pool' : '💀 Defeat (To Pool)'}
-                                    </button>
-                                </div>
-                            </div>
-                        `}
-                    </div>
-                `;
-                cardsBox.appendChild(card);
-            });
-            container.appendChild(groupWrapper);
-        });
-
-        const xpPoolDisplay = document.getElementById("xpPoolDisplay");
-        if (xpPoolDisplay) xpPoolDisplay.innerText = combatXpPool + " XP";
-        renderTurnStrip();
-        renderTargetChip();
-        renderPending();
-        updateUndoButton();
-    }
-
-async function applyTokenVisibility(ent) {
-        if (!isObrConnected || !OBR_SDK || !ent || !ent.tokenId) return;
-        try {
-            await OBR_SDK.scene.items.updateItems([ent.tokenId], (items) => {
-                for (const it of items) it.visible = !ent.hidden;
-            });
-        } catch (e) { console.warn("Visibility update failed:", e); }
-    }
-
-    async function toggleHidden(id) {
-        if (!gmMode) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        ent.hidden = !ent.hidden;
-        await applyTokenVisibility(ent);
-        if (ent.tokenId) await syncTokenOnMap(ent);
-        logAction(ent.hidden
-            ? `🙈 <b>${ent.name}</b> is now hidden from players.`
-            : `👁 <b>${ent.name}</b> revealed to players!`);
-        syncState();
-        renderRoster();
-    }
-
-    async function revealAllHidden() {
-        if (!gmMode) return;
-        const list = entities.filter(e => e.hidden);
-        if (list.length === 0) { logAction("👁 Nothing is hidden right now."); return; }
-        for (const ent of list) {
-            ent.hidden = false;
-            await applyTokenVisibility(ent);
-            if (ent.tokenId) await syncTokenOnMap(ent);
-        }
-        logAction(`👁 Revealed <b>${list.length}</b> hidden entr${list.length === 1 ? "y" : "ies"} to players!`);
-        syncState();
-        renderRoster();
-    }
-
-    function applyQuickHp(id, sign) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        const el = document.getElementById(`qhp_${id}`);
-        if (!ent || !el) return;
-        const amt = parseInt(el.value, 10);
-        if (isNaN(amt) || amt <= 0) return;
-        logAction(sign < 0
-            ? `💔 <b>${ent.name}</b> takes <b class="text-red">${amt}</b> damage.`
-            : `💚 <b>${ent.name}</b> heals <b class="text-emerald">${amt}</b> HP.`);
-        updateHp(id, (sign < 0 ? "-" : "+") + amt);
-    }
-
-    function duplicateEntity(id) {
-        if (!gmMode) return;
-        const i = entities.findIndex(e => e.id === id);
-        if (i < 0) return;
-        const src = entities[i];
-        const copy = JSON.parse(JSON.stringify(src));
-        copy.id = "ent_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
-        copy.tokenId = "";
-        copy.ownerId = "";
-        copy.ownerName = "";
-        copy.hp = copy.maxHp;
-        copy.defeated = false;
-        const m = String(src.name).match(/^(.*?)(?:\s+(\d+))?$/);
-        const base = m[1];
-        const names = new Set(entities.map(e => e.name));
-        let n = m[2] ? parseInt(m[2], 10) + 1 : 2;
-        while (names.has(`${base} ${n}`)) n++;
-        copy.name = `${base} ${n}`;
-        entities.splice(i + 1, 0, copy);
-        if (i < activeTurnIndex) activeTurnIndex++;
-        logAction(`📋 Duplicated <b>${src.name}</b> as <b>${copy.name}</b>. Link it to a map token to show its badges.`);
-        syncState();
-        renderRoster();
-    }
-
-    async function focusToken(id) {
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        if (!isObrConnected || !OBR_SDK || !ent.tokenId) {
-            logAction("ℹ️ Link this entry to a map token to jump to it.");
-            return;
-        }
-        try {
-            const items = await OBR_SDK.scene.items.getItems([ent.tokenId]);
-            if (!items.length) { logAction("⚠️ That token is no longer on the map."); return; }
-            const b = await OBR_SDK.scene.items.getItemBounds([ent.tokenId]);
-            const pad = Math.max(b.width, b.height) * 2;
-            try { await OBR_SDK.player.select([ent.tokenId]); } catch (e) {}
-            await OBR_SDK.viewport.animateToBounds({
-                min: { x: b.min.x - pad, y: b.min.y - pad },
-                max: { x: b.max.x + pad, y: b.max.y + pad },
-                width: b.width + pad * 2,
-                height: b.height + pad * 2,
-                center: b.center
-            });
-        } catch (e) { console.warn("Focus failed:", e); }
-    }
-
-    function setFollowTurn(v) {
-        followTurn = !!v;
-        try { localStorage.setItem("add2e_follow", followTurn ? "1" : "0"); } catch (e) {}
-    }
-
-    function toggleTarget(id) {
-        if (!gmOnly()) return;
-        currentTargetId = currentTargetId === id ? "" : id;
-        const t = entities.find(e => e.id === currentTargetId);
-        logAction(t ? `🎯 Target: <b>${t.name}</b>. ⚔️ and 💥 now roll against it.` : "🎯 Target cleared.");
-        renderRoster();
-    }
-
-    function clearTarget() {
-        if (!gmOnly()) return;
-        currentTargetId = "";
-        renderRoster();
-    }
-
-    function renderTargetChip() {
-        const chip = document.getElementById("targetChip");
-        const nm = document.getElementById("targetName");
-        if (!chip) return;
-        if (currentTargetId && !entities.some(e => e.id === currentTargetId)) currentTargetId = "";
-        const t = gmMode ? entities.find(e => e.id === currentTargetId) : null;
-        chip.classList.toggle("hidden", !t);
-        if (nm) nm.textContent = t ? t.name : "";
-    }
-
-    function setAutoApply(v) {
-        autoApply = !!v;
-        try { localStorage.setItem("add2e_autoapply", autoApply ? "1" : "0"); } catch (e) {}
-    }
-
-    // ---- Conditions with round timers ----
-    function conditionRowHtml(ent) {
-        const opts = STATUS_LIST.map(st => `<option value="${st}">${st}</option>`).join("");
-        return `<div class="row-between wrap bar-box"><span class="text-muted">⏳ Condition</span>` +
-            `<div class="row-center"><select id="cond_${ent.id}" style="width:auto;">${opts}</select>` +
-            `<input type="number" id="condN_${ent.id}" min="1" placeholder="rds" title="Rounds (leave blank to last until removed)" style="width:56px;">` +
-            `<button onclick="addCondition('${ent.id}')" class="btn-indigo">＋ Add</button></div></div>`;
-    }
-
-    function addCondition(id) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        const sel = document.getElementById(`cond_${id}`);
-        if (!ent || !sel) return;
-        const numEl = document.getElementById(`condN_${id}`);
-        const status = sel.value;
-        const n = parseInt(numEl ? numEl.value : "", 10);
-        ent.statuses = ent.statuses || [];
-        if (!ent.statuses.includes(status)) ent.statuses.push(status);
-        ent.timers = ent.timers || {};
-        if (n > 0) ent.timers[status] = n; else delete ent.timers[status];
-        logAction(`⏳ <b>${ent.name}</b>: ${status}${n > 0 ? ` for ${n} round${n === 1 ? "" : "s"}` : " (until removed)"}.`);
-        syncState();
-        renderRoster();
-    }
-
-    function removeStatusAt(id, idx) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent || !ent.statuses) return;
-        const removed = ent.statuses.splice(idx, 1)[0];
-        if (ent.timers && removed) delete ent.timers[removed];
-        syncState();
-        renderRoster();
-    }
-
-    // Called when a new round starts: count every timer down, drop conditions that run out
-    function tickConditions() {
-        const expired = [];
-        for (const ent of entities) {
-            if (!ent.timers) continue;
-            for (const st of Object.keys(ent.timers)) {
-                ent.timers[st] -= 1;
-                if (ent.timers[st] <= 0) {
-                    delete ent.timers[st];
-                    ent.statuses = (ent.statuses || []).filter(x => x !== st);
-                    expired.push(`${ent.name} (${st})`);
-                }
-            }
-        }
-        return expired;
-    }
-
-    // ---- Player <-> character ownership ----
-    function ownerSelectHtml(ent) {
-        const opts = partyPlayers.map(pl => `<option value="${esc(pl.id)}" ${pl.id === ent.ownerId ? "selected" : ""}>${esc(pl.name)}</option>`);
-        if (ent.ownerId && !partyPlayers.some(pl => pl.id === ent.ownerId)) {
-            opts.unshift(`<option value="${esc(ent.ownerId)}" selected>${esc(ent.ownerName || "Player")} (offline)</option>`);
-        }
-        const hint = isObrConnected ? "" : `<span class="text-muted">Players show up here inside an Owlbear room.</span>`;
-        return `<div class="row-between wrap bar-box"><span class="text-muted">👤 Played by</span>` +
-            `<select onchange="assignOwner('${ent.id}', this.value)" style="width:auto; min-width:150px;"><option value="">— Unassigned —</option>${opts.join("")}</select>${hint}</div>`;
-    }
-
-    function assignOwner(id, pid) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        if (!pid) {
-            ent.ownerId = "";
-            ent.ownerName = "";
-            logAction(`👤 <b>${ent.name}</b> is no longer linked to a player.`);
-        } else {
-            const pl = partyPlayers.find(x => x.id === pid);
-            ent.ownerId = pid;
-            ent.ownerName = pl ? pl.name : (ent.ownerName || "Player");
-            logAction(`👤 <b>${ent.name}</b> is now played by <b>${esc(ent.ownerName)}</b>.`);
-        }
-        syncState();
-        renderRoster();
-    }
-
-    function setPartyFrom(others) {
-        const list = (others || []).filter(pl => pl.role !== "GM").map(pl => ({ id: pl.id, name: cleanName(pl.name) || "Player" }));
-        try { if (OBR_SDK && OBR_SDK.player && OBR_SDK.player.id) list.push({ id: OBR_SDK.player.id, name: "Me (GM)" }); } catch (e) {}
-        partyPlayers = list;
-    }
-
-    async function refreshParty() {
-        if (!isObrConnected || !OBR_SDK) return;
-        try { setPartyFrom(await OBR_SDK.party.getPlayers()); } catch (e) { console.warn("Party lookup failed:", e); }
-        if (gmMode) renderRoster();
-    }
-
-    async function runDiagnostics() {
-        const box = document.getElementById("diagBox");
-        if (!box) return;
-        box.classList.remove("hidden");
-        const lines = ["Version: v21", "Inside Owlbear: " + (isObrConnected ? "yes" : "no (browser mode)"), "GM permissions: " + (gmMode ? "yes" : "no (player view)")];
-        if (isObrConnected && OBR_SDK) {
-            try { lines.push("Owlbear role: " + await OBR_SDK.player.getRole()); } catch (e) { lines.push("Role lookup failed: " + (e && e.message || e)); }
-            try { await refreshParty(); lines.push("Players found: " + partyPlayers.map(x => x.name).join(", ")); } catch (e) { lines.push("Player lookup failed: " + (e && e.message || e)); }
-            try { const sel = await OBR_SDK.player.getSelection(); lines.push("Selected tokens: " + ((sel && sel.length) || 0)); } catch (e) { lines.push("Selection lookup failed: " + (e && e.message || e)); }
-            try { lines.push("Scene ready: " + await OBR_SDK.scene.isReady()); } catch (e) {}
-        }
-        box.textContent = lines.join("\n");
-    }
-
-    // ---- Turn order strip ----
-    function renderTurnStrip() {
-        const el = document.getElementById("turnStrip");
-        if (!el) return;
-        const n = entities.length;
-        if (!n) { el.innerHTML = ""; return; }
-        let html = `<span class="ts-round">Rd ${currentRound}</span>`;
-        for (let k = 0; k < n; k++) {
-            const e = entities[(activeTurnIndex + k) % n];
-            if (!e || e.hp <= 0) continue;
-            if (!gmMode && e.hidden) continue;
-            const accent = e.type === "pc" ? "#fbbf24" : e.type === "npc" ? "#60a5fa" : "#f87171";
-            const img = e.img ? `background-image:url('${safeUrl(e.img)}');` : "";
-            html += `<div class="ts-item ${k === 0 ? "active" : ""} ${e.hidden ? "hid" : ""}" onclick="focusToken('${e.id}')" title="${esc(e.name)}">` +
-                `<div class="ts-av" style="--accent:${accent};${img}">${e.img ? "" : esc((e.name || "?").charAt(0).toUpperCase())}</div>` +
-                `<span class="ts-init">${e.initiative !== undefined ? e.initiative : "-"}</span></div>`;
-        }
-        el.innerHTML = html;
-    }
-
-    function toggleGroup(key) {
-        collapsedGroups[key] = !collapsedGroups[key];
-        renderRoster();
-    }
-
-    function toggleExpand(id) {
-        expandedRows[id] = !expandedRows[id];
-        renderRoster();
-        if (expandedRows[id] && isObrConnected) refreshParty();
-    }
-
-    function applyHpString(ent, valStr) {
-        valStr = String(valStr).trim();
-        if (valStr.startsWith("+") || valStr.startsWith("-")) {
-            const delta = parseInt(valStr, 10) || 0;
-            ent.hp = Math.max(0, Math.min(ent.maxHp, ent.hp + delta));
-        } else if (valStr.includes("/")) {
-            const parts = valStr.split("/");
-            const newHp = parseInt(parts[0], 10);
-            const newMax = parseInt(parts[1], 10);
-            if (!isNaN(newMax) && newMax > 0) ent.maxHp = newMax;
-            if (!isNaN(newHp)) ent.hp = Math.max(0, Math.min(ent.maxHp, newHp));
-        } else {
-            const exact = parseInt(valStr, 10);
-            if (!isNaN(exact)) ent.hp = Math.max(0, Math.min(ent.maxHp, exact));
-        }
-
-        if (ent.type === 'enemy') {
-            if (ent.hp === 0 && !ent.defeated) {
-                ent.defeated = true;
-                combatXpPool += (ent.monsterXp || 50);
-                logAction(`💀 <b>${ent.name}</b> defeated! Added <b>${ent.monsterXp || 50} XP</b> to combat pool.`);
-            } else if (ent.hp > 0 && ent.defeated) {
-                ent.defeated = false;
-            }
-        }
-    }
-
-    // Records what an HP change did (HP, defeated flag, XP pool) so it can be reversed
-    function withUndo(ent, fn) {
-        const snap = { id: ent.id, hp: ent.hp, maxHp: ent.maxHp, defeated: !!ent.defeated };
-        const poolBefore = combatXpPool;
-        fn();
-        snap.poolDelta = combatXpPool - poolBefore;
-        if (snap.hp !== ent.hp || snap.maxHp !== ent.maxHp || snap.defeated !== !!ent.defeated) {
-            undoStack.push(snap);
-            if (undoStack.length > 30) undoStack.shift();
-        }
-    }
-
-    function undoLast() {
-        if (!gmOnly()) return;
-        const snap = undoStack.pop();
-        if (!snap) { logAction("↩ Nothing to undo."); updateUndoButton(); return; }
-        const ent = entities.find(e => e.id === snap.id);
-        if (!ent) { logAction("↩ That entry was removed, so its last change can't be undone."); updateUndoButton(); return; }
-        ent.hp = snap.hp;
-        ent.maxHp = snap.maxHp;
-        ent.defeated = snap.defeated;
-        combatXpPool = Math.max(0, combatXpPool - (snap.poolDelta || 0));
-        logAction(`↩ Undid the last change to <b>${ent.name}</b>: HP back to <b>${ent.hp}/${ent.maxHp}</b>.`);
-        syncTokenOnMap(ent);
-        syncState();
-        renderRoster();
-    }
-
-    function updateUndoButton() {
-        const b = document.getElementById("undoBtn");
-        if (b) b.disabled = undoStack.length === 0;
-    }
-
-    function updateHp(id, valStr) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        withUndo(ent, () => applyHpString(ent, valStr));
-        syncTokenOnMap(ent);
-        syncState();
-        renderRoster();
-    }
-
-    function promptAwardXp(id) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent || ent.type !== 'pc') return;
-        const inputEl = document.getElementById(`awardInput_${id}`);
-        if (!inputEl) return;
-        const inputVal = parseInt(inputEl.value, 10);
-        if (isNaN(inputVal) || inputVal <= 0) return;
-        applyXpToPc(ent, inputVal);
-        inputEl.value = "";
-        syncState();
-        renderRoster();
-    }
-
-    function applyXpToPc(pc, rawXp) {
-        let finalXp = rawXp;
-        const wis = pc.wis || 10;
-        let wisBonusText = "";
-        if (wis >= 18) {
-            finalXp = Math.floor(rawXp * 1.10);
-            wisBonusText = ` (+10% WIS bonus)`;
-        }
-        if (pc.class2) {
-            const halfXp = Math.floor(finalXp / 2);
-            pc.xp1 = (pc.xp1 || 0) + halfXp;
-            pc.xp2 = (pc.xp2 || 0) + halfXp;
-            logAction(`🎁 Awarded <b>${rawXp} XP</b> to <b>${pc.name}</b>${wisBonusText} &rarr; +${halfXp} ${pc.class1} / +${halfXp} ${pc.class2}`);
-        } else {
-            pc.xp1 = (pc.xp1 || 0) + finalXp;
-            logAction(`🎁 Awarded <b>${rawXp} XP</b> to <b>${pc.name}</b>${wisBonusText} &rarr; +${finalXp} ${pc.class1}`);
-        }
-    }
-
-    function defeatMonster(id) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent || ent.defeated) return;
-        withUndo(ent, () => {
-            ent.hp = 0;
-            ent.defeated = true;
-            combatXpPool += (ent.monsterXp || 50);
-        });
-        logAction(`💀 <b>${ent.name}</b> defeated! Added <b>${ent.monsterXp || 50} XP</b> to combat pool.`);
-        syncTokenOnMap(ent);
-        syncState();
-        renderRoster();
-    }
-
-    function distributeXpPool() {
-        if (!gmMode) return;
-        const pcs = entities.filter(e => e.type === 'pc');
-        if (pcs.length === 0 || combatXpPool <= 0) {
-            logAction("⚠️ Add at least one PC and defeat an enemy to distribute pool XP.");
-            return;
-        }
-        const totalPool = combatXpPool;
-        const sharePerPc = Math.floor(totalPool / pcs.length);
-        pcs.forEach(pc => applyXpToPc(pc, sharePerPc));
-        logAction(`✨ Distributed <b>${totalPool} XP</b> pool (${sharePerPc} base XP each) among ${pcs.length} PCs!`);
-        combatXpPool = 0;
-        syncState();
-        renderRoster();
-    }
-
-    function logAction(msg) {
-        const logEl = document.getElementById("actionLogText");
-        if (logEl) logEl.innerHTML = msg;
-        logHistory.push(msg);
-        if (logHistory.length > 40) logHistory.shift();
-        if (logOpen) renderLogHistory();
-    }
-
-    function toggleLogHistory() {
-        logOpen = !logOpen;
-        renderLogHistory();
-    }
-
-    function renderLogHistory() {
-        document.body.classList.toggle("log-open", logOpen);
-        const el = document.getElementById("logHistory");
-        if (!el) return;
-        el.classList.toggle("hidden", !logOpen);
-        if (logOpen) {
-            el.innerHTML = logHistory.slice().reverse().map(m => `<div class="log-line">${m}</div>`).join("") || `<div class="log-line">No rolls yet.</div>`;
-        }
-    }
-
-    function openAddModal(type, presetName = "", tokenId = "", img = "", hiddenPreset = undefined) {
-        if (!gmOnly()) return;
-        setVal("editEntityId", "");
-        setVal("modalTokenId", tokenId);
-        setVal("modalImg", img);
-        const hiddenChk = document.getElementById("modalHidden");
-        if (hiddenChk) hiddenChk.checked = hiddenPreset !== undefined ? !!hiddenPreset : type === 'enemy';
-        const titleEl = document.getElementById("modalTitle");
-        if (titleEl) titleEl.innerText = type === 'pc' ? "Add Player Character" : type === 'npc' ? "Add NPC" : "Add Enemy / Monster";
-        setVal("modalType", type);
-        setVal("modalName", presetName || (type === 'pc' ? "New Hero" : type === 'npc' ? "Town Guard" : "Orc Raider"));
-        setVal("modalAc", type === 'enemy' ? "6" : "5");
-        setVal("modalWeaponDice", type === 'enemy' ? "1d6" : "1d8");
-        setVal("modalToHit", "0");
-        setVal("modalDmgMod", type === 'enemy' ? "0" : "1");
-        setVal("modalWeaponSpeed", "5");
-        setVal("modalMonsterXp", "65");
-        setVal("modalHd", "2");
-        setVal("modalMorale", "12");
-        setVal("modalClass1", "Fighter");
-        setVal("modalClass2", "");
-        setVal("modalLvl1", "1");
-        setVal("modalLvl2", "1");
-        setVal("modalStr", "15");
-        setVal("modalExceptionalStr", "01");
-        setVal("modalDex", "14");
-        setVal("modalCon", "14");
-        setVal("modalInt", "12");
-        setVal("modalWis", "12");
-        setVal("modalCha", "10");
-        setVal("modalXp1", "0");
-        setVal("modalXp2", "0");
-
-        document.querySelectorAll(".status-chk").forEach(chk => chk.checked = false);
-        const delBtn = document.getElementById("modalDeleteBtn");
-        if (delBtn) delBtn.classList.add("hidden");
-        toggleEntityFields();
-        updateMultiClassFieldVisibility();
-        checkExceptionalStrengthVisibility();
-
-        if (type !== 'enemy') {
-            autoCalcAll2eStats(true);
-        } else {
-            setVal("modalHp", "12");
-            setVal("modalMaxHp", "12");
-            setVal("modalThac0", "18");
-        }
-        const modal = document.getElementById("entityModal");
-        if (modal) modal.classList.remove("hidden");
-        initModalSections();
-    }
-
-    function openEditModal(id) {
-        if (!gmOnly()) return;
-        const ent = entities.find(e => e.id === id);
-        if (!ent) return;
-        setVal("editEntityId", ent.id);
-        setVal("modalTokenId", ent.tokenId || "");
-        setVal("modalImg", ent.img || "");
-        const hiddenChkEdit = document.getElementById("modalHidden");
-        if (hiddenChkEdit) hiddenChkEdit.checked = !!ent.hidden;
-        const titleEl = document.getElementById("modalTitle");
-        if (titleEl) titleEl.innerText = "Edit " + ent.name;
-        setVal("modalType", ent.type);
-        setVal("modalName", ent.name);
-        setVal("modalHp", ent.hp);
-        setVal("modalMaxHp", ent.maxHp);
-        setVal("modalThac0", ent.thac0);
-        setVal("modalAc", ent.ac);
-        setVal("modalWeaponDice", ent.weaponDice || "1d8");
-        setVal("modalToHit", ent.toHitMod !== undefined ? ent.toHitMod : 0);
-        setVal("modalDmgMod", ent.dmgMod !== undefined ? ent.dmgMod : 0);
-        setVal("modalWeaponSpeed", ent.weaponSpeed !== undefined ? ent.weaponSpeed : 5);
-
-        if (ent.type !== 'enemy') {
-            setVal("modalClass1", ent.class1 || "Fighter");
-            setVal("modalClass2", ent.class2 || "");
-            setVal("modalLvl1", ent.lvl1 || 1);
-            setVal("modalLvl2", ent.lvl2 || ent.lvl1 || 1);
-            setVal("modalXp1", ent.xp1 || 0);
-            setVal("modalXp2", ent.xp2 || 0);
-            setVal("modalStr", ent.str || 10);
-            setVal("modalExceptionalStr", ent.exceptionalStr || "01");
-            setVal("modalDex", ent.dex || 10);
-            setVal("modalCon", ent.con || 10);
-            setVal("modalInt", ent.int || 10);
-            setVal("modalWis", ent.wis || 10);
-            setVal("modalCha", ent.cha || 10);
-            setVal("modalSavePPD", ent.saves?.ppd ?? 14);
-            setVal("modalSaveRSW", ent.saves?.rsw ?? 16);
-            setVal("modalSavePP", ent.saves?.pp ?? 15);
-            setVal("modalSaveBW", ent.saves?.bw ?? 17);
-            setVal("modalSaveSPL", ent.saves?.spl ?? 17);
-        } else {
-            setVal("modalMonsterXp", ent.monsterXp || 50);
-            setVal("modalHd", ent.hd || "2");
-            setVal("modalMorale", ent.morale || 12);
-        }
-
-        document.querySelectorAll(".status-chk").forEach(chk => {
-            chk.checked = (ent.statuses || []).includes(chk.value);
-        });
-
-        const delBtn = document.getElementById("modalDeleteBtn");
-        if (delBtn) {
-            if (gmMode) delBtn.classList.remove("hidden");
-            else delBtn.classList.add("hidden");
-        }
-
-        toggleEntityFields();
-        updateMultiClassFieldVisibility();
-        checkExceptionalStrengthVisibility();
-        const modal = document.getElementById("entityModal");
-        if (modal) modal.classList.remove("hidden");
-        initModalSections();
-    }
-
-    function closeAddModal() {
-        const modal = document.getElementById("entityModal");
-        if (modal) modal.classList.add("hidden");
-    }
-
-    function toggleEntityFields() {
-        const typeEl = document.getElementById("modalType");
-        if (!typeEl) return;
-        const type = typeEl.value;
-        const autoBtn = document.getElementById("autoCalcBtn");
-        const thac0Label = document.getElementById("thac0Label");
-        const charFields = document.getElementById("characterFields");
-        const enemyFields = document.getElementById("enemyFields");
-
-        if (type === 'enemy') {
-            if (charFields) charFields.classList.add("hidden");
-            if (enemyFields) enemyFields.classList.remove("hidden");
-            if (autoBtn) autoBtn.classList.add("hidden");
-            if (thac0Label) thac0Label.innerText = "THAC0 (HD Calc)";
-        } else {
-            if (charFields) charFields.classList.remove("hidden");
-            if (enemyFields) enemyFields.classList.add("hidden");
-            if (autoBtn) autoBtn.classList.remove("hidden");
-            if (thac0Label) thac0Label.innerText = "THAC0 (Auto)";
-        }
-    }
-
-    async function saveEntity() {
-        if (!gmOnly()) return;
-        const editIdEl = document.getElementById("editEntityId");
-        const tokenIdEl = document.getElementById("modalTokenId");
-        const typeEl = document.getElementById("modalType");
-        const nameEl = document.getElementById("modalName");
-        const maxHpEl = document.getElementById("modalMaxHp");
-        const hpEl = document.getElementById("modalHp");
-        const thac0El = document.getElementById("modalThac0");
-        const acEl = document.getElementById("modalAc");
-        const weaponDiceEl = document.getElementById("modalWeaponDice");
-        const toHitEl = document.getElementById("modalToHit");
-        const dmgModEl = document.getElementById("modalDmgMod");
-        const weaponSpeedEl = document.getElementById("modalWeaponSpeed");
-
-        const id = editIdEl ? editIdEl.value : "";
-        const tokenId = tokenIdEl ? tokenIdEl.value : "";
-        const img = document.getElementById("modalImg") ? document.getElementById("modalImg").value : "";
-        const hidden = !!(document.getElementById("modalHidden") && document.getElementById("modalHidden").checked);
-        let hiddenChanged = false;
-        const type = typeEl ? typeEl.value : "pc";
-        const name = cleanName(nameEl && nameEl.value ? nameEl.value : "") || "Unknown";
-        const maxHp = Math.max(1, parseInt(maxHpEl ? maxHpEl.value : "10", 10) || 10);
-        const hpParsed = parseInt(hpEl ? hpEl.value : maxHp, 10);
-        const hp = Math.max(0, Math.min(maxHp, isNaN(hpParsed) ? maxHp : hpParsed));
-        const thac0 = parseInt(thac0El ? thac0El.value : "20", 10) || 20;
-        const acParsed = parseInt(acEl ? acEl.value : "10", 10);
-        const ac = isNaN(acParsed) ? 10 : acParsed;
-        const weaponDice = weaponDiceEl && weaponDiceEl.value ? weaponDiceEl.value.trim() : "1d6";
-        const toHitMod = parseInt(toHitEl ? toHitEl.value : "0", 10) || 0;
-        const dmgMod = parseInt(dmgModEl ? dmgModEl.value : "0", 10) || 0;
-        const speedParsed = parseInt(weaponSpeedEl ? weaponSpeedEl.value : "5", 10);
-        const weaponSpeed = isNaN(speedParsed) ? 5 : speedParsed;
-
-        const selectedStatuses = [];
-        document.querySelectorAll(".status-chk").forEach(chk => {
-            if (chk.checked) selectedStatuses.push(chk.value);
-        });
-
-        const readSaves = () => ({
-            ppd: parseInt(document.getElementById("modalSavePPD")?.value || "14", 10),
-            rsw: parseInt(document.getElementById("modalSaveRSW")?.value || "16", 10),
-            pp: parseInt(document.getElementById("modalSavePP")?.value || "15", 10),
-            bw: parseInt(document.getElementById("modalSaveBW")?.value || "17", 10),
-            spl: parseInt(document.getElementById("modalSaveSPL")?.value || "17", 10)
-        });
-
-        let targetEnt = null;
-        if (id) {
-            const ent = entities.find(e => e.id === id);
-            if (ent) {
-                hiddenChanged = !!ent.hidden !== hidden;
-                Object.assign(ent, { name, type, hp, maxHp, thac0, ac, weaponDice, toHitMod, dmgMod, weaponSpeed, tokenId, hidden, img: img || ent.img || "", statuses: selectedStatuses });
-                if (ent.timers) { for (const k of Object.keys(ent.timers)) if (!selectedStatuses.includes(k)) delete ent.timers[k]; }
-                if (ent.initRoll !== undefined) ent.initiative = ent.initRoll + weaponSpeed;
-                if (type !== 'enemy') {
-                    ent.class1 = document.getElementById("modalClass1")?.value || "Fighter";
-                    ent.class2 = document.getElementById("modalClass2")?.value || "";
-                    ent.lvl1 = parseInt(document.getElementById("modalLvl1")?.value || "1", 10);
-                    ent.lvl2 = ent.class2 ? (parseInt(document.getElementById("modalLvl2")?.value || "1", 10)) : 1;
-                    ent.xp1 = parseInt(document.getElementById("modalXp1")?.value || "0", 10);
-                    ent.xp2 = ent.class2 ? (parseInt(document.getElementById("modalXp2")?.value || "0", 10)) : 0;
-                    ent.str = parseInt(document.getElementById("modalStr")?.value || "10", 10);
-                    ent.exceptionalStr = document.getElementById("modalExceptionalStr")?.value || "01";
-                    ent.dex = parseInt(document.getElementById("modalDex")?.value || "10", 10);
-                    ent.con = parseInt(document.getElementById("modalCon")?.value || "10", 10);
-                    ent.int = parseInt(document.getElementById("modalInt")?.value || "10", 10);
-                    ent.wis = parseInt(document.getElementById("modalWis")?.value || "10", 10);
-                    ent.cha = parseInt(document.getElementById("modalCha")?.value || "10", 10);
-                    ent.saves = readSaves();
-                } else {
-                    ent.monsterXp = parseInt(document.getElementById("modalMonsterXp")?.value || "50", 10);
-                    ent.hd = document.getElementById("modalHd")?.value?.trim() || "2";
-                    ent.morale = parseInt(document.getElementById("modalMorale")?.value || "12", 10);
-                }
-                targetEnt = ent;
-            }
-        } else {
-            const newEnt = {
-                id: "ent_" + Date.now(), tokenId, img, hidden,
-                name, type, hp, maxHp, thac0, ac, weaponDice, toHitMod, dmgMod, weaponSpeed,
-                initRoll: 5, initiative: 5 + weaponSpeed, defeated: hp === 0, statuses: selectedStatuses
-            };
-            if (type !== 'enemy') {
-                newEnt.class1 = document.getElementById("modalClass1")?.value || "Fighter";
-                newEnt.class2 = document.getElementById("modalClass2")?.value || "";
-                newEnt.lvl1 = parseInt(document.getElementById("modalLvl1")?.value || "1", 10);
-                newEnt.lvl2 = newEnt.class2 ? (parseInt(document.getElementById("modalLvl2")?.value || "1", 10)) : 1;
-                newEnt.xp1 = parseInt(document.getElementById("modalXp1")?.value || "0", 10);
-                newEnt.xp2 = newEnt.class2 ? (parseInt(document.getElementById("modalXp2")?.value || "0", 10)) : 0;
-                newEnt.str = parseInt(document.getElementById("modalStr")?.value || "10", 10);
-                newEnt.exceptionalStr = document.getElementById("modalExceptionalStr")?.value || "01";
-                newEnt.dex = parseInt(document.getElementById("modalDex")?.value || "10", 10);
-                newEnt.con = parseInt(document.getElementById("modalCon")?.value || "10", 10);
-                newEnt.int = parseInt(document.getElementById("modalInt")?.value || "10", 10);
-                newEnt.wis = parseInt(document.getElementById("modalWis")?.value || "10", 10);
-                newEnt.cha = parseInt(document.getElementById("modalCha")?.value || "10", 10);
-                newEnt.saves = readSaves();
-            } else {
-                newEnt.monsterXp = parseInt(document.getElementById("modalMonsterXp")?.value || "50", 10);
-                newEnt.hd = document.getElementById("modalHd")?.value?.trim() || "2";
-                newEnt.morale = parseInt(document.getElementById("modalMorale")?.value || "12", 10);
-            }
-            entities.push(newEnt);
-            targetEnt = newEnt;
-            hiddenChanged = !!tokenId;
-        }
-        closeAddModal();
-        if (targetEnt && targetEnt.tokenId) {
-            if (hiddenChanged) await applyTokenVisibility(targetEnt);
-            syncTokenOnMap(targetEnt);
-        }
-        syncState();
-        renderRoster();
-    }
-
-    function deleteCurrentEntity() {
-        if (!gmMode) return;
-        const editIdEl = document.getElementById("editEntityId");
-        if (!editIdEl) return;
-        const id = editIdEl.value;
-        const index = entities.findIndex(e => e.id === id);
-        if (index !== -1) {
-            const tid = entities[index].tokenId;
-            if (tid) removeBadgesForToken(tid);
-            logAction(`🗑️ Removed <b>${entities[index].name}</b>.`);
-            entities.splice(index, 1);
-            if (activeTurnIndex >= entities.length) activeTurnIndex = 0;
-        }
-        closeAddModal();
-        syncState();
-        renderRoster();
-    }
-
-    function exportRosterJson() {
-        if (!gmOnly()) return;
-        const blob = new Blob([JSON.stringify({ entities, combatXpPool, currentRound, ship, shipBench }, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "add2e-grimoire-backup.json";
-        a.click();
-    }
-
-    function importRosterJson(event) {
-        if (!gmOnly()) return;
-        const file = event.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                if (data.entities) {
-                    entities = data.entities.map(e => Object.assign(e, { name: cleanName(e.name) || "Unknown" }));
-                    combatXpPool = data.combatXpPool || 0;
-                    currentRound = data.currentRound || 1;
-                    if (data.ship) ship = data.ship;
-                    shipBench = data.shipBench || [];
-                    syncState();
-                    renderShip();
-                    renderRoster();
-                    logAction("📂 Roster backup imported successfully!");
-                }
-            } catch (err) {
-                alert("Invalid JSON file.");
-            }
-        };
-        reader.readAsText(file);
-    }
-
-    try {
-        followTurn = localStorage.getItem("add2e_follow") === "1";
-        const ft = document.getElementById("followTurn");
-        if (ft) ft.checked = followTurn;
-    } catch (e) {}
-    document.body.classList.toggle("player-view", !gmMode);
-    try {
-        autoApply = localStorage.getItem("add2e_autoapply") === "1";
-        const aa = document.getElementById("autoApply");
-        if (aa) aa.checked = autoApply;
-    } catch (e) {}
-    loadUiPrefs();
-    applyLayout();
-    window.addEventListener("resize", applyLayout);
-    document.getElementById("entityModal").addEventListener("click", (e) => {
-        const head = e.target.closest(".sec-head");
-        if (head && !e.target.closest("select, input, button, label")) head.parentElement.classList.toggle("collapsed");
-    });
-    document.getElementById("tools").addEventListener("click", (e) => {
-        const btn = e.target.closest("button, .file-btn");
-        if (btn && !btn.closest(".segs") && btn.id !== "gmModeBtn") closeTools();
-    });
-    document.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") return;
-        const modal = document.getElementById("entityModal");
-        if (modal && !modal.classList.contains("hidden")) closeAddModal(); else closeTools();
-    });
-    buildStatusChecks();
-    loadLocalState();
-    renderRoster();
-    if (ship) normShip(ship); shipBench.forEach(normShip);
-    try { const t = localStorage.getItem("add2e_tab"); if (t === "ship") setTab("ship"); } catch (e) {}
-
-    (async function initObr() {
-        try {
-            const mod = await import("https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm");
-            OBR_SDK = mod.default;
-            buildShape = mod.buildShape;
-            buildText = mod.buildText;
-            buildCurve = mod.buildCurve;
-            if (!(OBR_SDK && OBR_SDK.isAvailable)) { setGmPermission(true); return; } // opened outside Owlbear
-            if (OBR_SDK && OBR_SDK.isAvailable) {
-                OBR_SDK.onReady(async () => {
-                    isObrConnected = true;
-                    try { myPlayerId = OBR_SDK.player.id || ""; } catch (e) {}
-                    const dot = document.getElementById("obrStatusDot");
-                    const txt = document.getElementById("obrStatusText");
-                    if (dot) dot.classList.add("connected");
-                    if (txt) txt.innerText = "OBR Room Connected · v21 badges";
-                    if (dot) dot.title = "OBR Room Connected · v21 badges";
-                    const sizeRow = document.getElementById("sizeRow");
-                    if (sizeRow) sizeRow.classList.remove("hidden");
-                    if (ui.size) applyPanelSize(); else ensureMinPanelSize();
-
-                    const role = await OBR_SDK.player.getRole();
-                    setGmPermission(role === "GM");
-                    OBR_SDK.player.onChange((player) => setGmPermission(player.role === "GM"));
-                    await refreshParty();
-                    OBR_SDK.party.onChange((players) => { setPartyFrom(players); if (gmMode) renderRoster(); });
-
-                    const meta = await OBR_SDK.room.getMetadata();
-                    if (meta[META_KEY]) {
-                        entities = meta[META_KEY].entities || entities;
-                        combatXpPool = meta[META_KEY].combatXpPool || 0;
-                        currentRound = meta[META_KEY].currentRound || 1;
-                        activeTurnIndex = meta[META_KEY].activeTurnIndex || 0;
-                        if (meta[META_KEY].ship) ship = meta[META_KEY].ship;
-                        shipBench = meta[META_KEY].shipBench || [];
-                        renderRoster();
-                        renderShip();
-                    } else if (gmMode) {
-                        await syncState();
-                    } else {
-                        entities = [];
-                        renderRoster();
-                    }
-
-                    OBR_SDK.room.onMetadataChange((newMeta) => {
-                        if (newMeta[META_KEY] && !(gmMode && JSON.stringify(newMeta[META_KEY]) === lastWrittenJson)) {
-                            entities = newMeta[META_KEY].entities || entities;
-                            combatXpPool = newMeta[META_KEY].combatXpPool || 0;
-                            currentRound = newMeta[META_KEY].currentRound || 1;
-                            activeTurnIndex = newMeta[META_KEY].activeTurnIndex || 0;
-                            if (newMeta[META_KEY].ship) ship = newMeta[META_KEY].ship;
-                            shipBench = newMeta[META_KEY].shipBench || [];
-                            renderRoster();
-                            renderShip();
-                        }
-                    });
-
-                    // Keep roster "hidden" state in step when the GM hides/shows a token with Owlbear's own controls
-                    OBR_SDK.scene.items.onChange((sceneItems) => {
-                        if (!gmMode) return;
-                        let changed = false;
-                        for (const ent of entities) {
-                            if (!ent.tokenId) continue;
-                            const it = sceneItems.find(i => i.id === ent.tokenId);
-                            if (!it) continue;
-                            if (!!ent.hidden !== !it.visible) {
-                                ent.hidden = !it.visible;
-                                changed = true;
-                                syncTokenOnMap(ent);
-                            }
-                        }
-                        if (changed) { syncState(); renderRoster(); }
-                    });
-
-                    OBR_SDK.contextMenu.create({
-                        id: "com.add2e.grimoire/context-add",
-                        icons: [{
-                            icon: "https://www.owlbear.rodeo/favicon.ico",
-                            label: "Add / Link to 2e Grimoire",
-                            filter: { roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }] }
-                        }],
-                        onClick(context) {
-                            const item = context.items[0];
-                            if (!item) return;
-                            const rawName = item.name || (item.text && item.text.plainText) || "Map Token";
-                            const cleanName = rawName.split("\n")[0].replace(/\s*\d+\/\d+$/, "").replace(/^💀\s*/, "");
-                            openAddModal('enemy', cleanName, item.id, (item.image && item.image.url) || "", !item.visible);
-                        }
-                    });
-                });
-            }
-        } catch (err) {
-            console.warn("Owlbear SDK failed to load:", err);
-            logAction("⚠️ Could not connect to Owlbear Rodeo. Reload the extension.");
-        }
-    })();
-</script>
-
-</body>
-</html>
+        if (w.ammoMax > 
